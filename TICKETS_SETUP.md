@@ -15,6 +15,8 @@ Ticket checkout uses Stripe Checkout and fulfills paid orders from verified Stri
 
 The base ticket tables and per-event `projects.max_tickets_per_order` values should already be installed. To enable multi-event carts, apply `supabase/migrations/20261001000000_ticket_cart_upgrade.sql` in the Supabase SQL Editor. It adds a JSONB `ticket_order_items` column to `ticket_orders` and the cart-aware fulfillment function without changing project ticket limits. Keep Row Level Security enabled for `ticket_orders`; the webhook uses `SUPABASE_SERVICE_ROLE_KEY` and the function is executable only by `service_role`.
 
+To allow 100%-discounted promotion codes to create ticket orders, apply [`supabase/migrations/20261023000000_allow_zero_total_ticket_orders.sql`](./supabase/migrations/20261023000000_allow_zero_total_ticket_orders.sql) in the Supabase SQL Editor. It allows a zero order total while continuing to reject negative totals.
+
 Set these server environment variables in the Next.js app:
 
 ```env
@@ -35,3 +37,5 @@ Stripe Checkout processes payment and collects contact details; it does not auth
 ## Operational Notes
 
 Stripe webhook delivery and the database function are idempotent by Checkout Session ID. Add rate limiting and bot protections to the public checkout endpoint before production.
+
+After applying the zero-total migration and deploying the app, retry any failed `checkout.session.completed` delivery in the Stripe Dashboard. Do not create another checkout for the same order.
