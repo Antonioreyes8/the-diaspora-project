@@ -145,7 +145,10 @@ export default function AdminDashboard() {
 		<div className={styles.adminContainer}>
 			<div className={styles.adminHeader}>
 				<h1 className={styles.adminTitle}>Admin</h1>
-				<Link href="/dashboard/profile">Back to profile</Link>
+				<div className={styles.adminLinks}>
+					<Link href="/dashboard/admin/tickets">Ticket orders</Link>
+					<Link href="/dashboard/profile">Back to profile</Link>
+				</div>
 			</div>
 
 			{error && <p className={styles.errorText}>{error}</p>}

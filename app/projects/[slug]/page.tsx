@@ -22,9 +22,9 @@ import { notFound } from "next/navigation";
 import { getProjectMedia } from "@/lib/projects/media";
 import { getProjectBySlug } from "@/lib/projects/queries";
 
-import CauseSection from "./../causeSection";
-import CollaboratorsSection from "./../collaboratorsSection";
-import RecapSection from "./../recapSection";
+import CauseSection from "../causeSection";
+import CollaboratorsSection from "../collaboratorsSection";
+import RecapSection from "../recapSection";
 
 import styles from "../project.module.css";
 

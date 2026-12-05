@@ -23,6 +23,43 @@
 	margin: 0;
 }
 
+.adminLinks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.ticketOrder {
+	border: 1px solid #555;
+	border-radius: 6px;
+	margin: 12px 0;
+	background: #333;
+}
+
+.ticketOrder summary {
+	cursor: pointer;
+	padding: 14px;
+}
+
+.ticketOrder summary span {
+	display: block;
+	margin-top: 6px;
+	color: #bbb;
+	font-size: 0.9rem;
+}
+
+.ticketDetails {
+	padding: 0 14px 14px;
+}
+
+.ticketRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 18px;
+	padding: 10px 0;
+	border-top: 1px solid #555;
+}
+
 .inviteForm {
 	display: flex;
 	flex-wrap: wrap;

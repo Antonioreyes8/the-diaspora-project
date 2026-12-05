@@ -90,6 +90,18 @@ SUPABASE_SERVICE_ROLE_KEY=your_server_only_service_role_key
 Keep `SUPABASE_SERVICE_ROLE_KEY` private. Do not prefix it with `NEXT_PUBLIC_`.
 Do not commit `.env.local`.
 
+The read-only ticketing admin proxy uses server-only `TICKETING_SERVICE_URL`
+(the ticketing service's HTTPS origin; HTTP is allowed only for localhost) and
+`TICKETING_ADMIN_API_TOKEN` (the same random token configured on the ticketing
+service). Never expose or commit the token. The admin ticket page displays new
+orders and their individual tickets, with current event names from the main
+database. For unresolved email attempts, admins can search for possible Resend
+email IDs and verify acceptance with Resend. Searching does not send email or
+change the attempt; verification records successful matches and the admin actor.
+Acceptance does not confirm delivery. The ticketing service needs a Resend API key
+with read access for this workflow. These settings do not migrate old orders or enable
+refunds or email retries.
+
 4. Start the development server:
 
 ```bash
@@ -209,6 +221,8 @@ The exact bucket names and policies must match the deployed Supabase project.
 Pages are listed in detail in [docs/REPOSITORY_GUIDE.md](docs/REPOSITORY_GUIDE.md).
 The main API handlers are:
 
+- `/api/events`: `GET` lists visible upcoming events; `/api/events/[id]`
+  returns one visible event, including past events, without caching.
 - `/api/admin/accounts`: `GET` lists accounts; `POST` grants allowlist access.
 - `/api/admin/accounts/[email]`: `PATCH` changes account status/role; `DELETE`
   revokes allowlist access.

@@ -8,7 +8,7 @@
  * Key Concepts:
  *   - Central test environment configuration for consistent test execution
  */
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config.js";
 import path from "path";
 
 export default defineConfig({
