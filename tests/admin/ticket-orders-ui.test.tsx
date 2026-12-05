@@ -10,6 +10,167 @@ afterEach(() => {
 });
 
 describe("ticket orders view", () => {
+	it("loads the email review queue when opened", async () => {
+		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ orders: [], nextCursor: null }) }));
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(screen.getByText("Ticket emails needing review"));
+		expect(await screen.findByText("No ticket emails need review.")).toBeTruthy();
+		expect(fetchMock).toHaveBeenCalledWith(
+			"/api/admin/ticketing/email-attention",
+			expect.objectContaining({ cache: "no-store" }),
+		);
+	});
+
+	it("shows imported historical orders as view-only", async () => {
+		const orderId = "00000000-0000-4000-8000-000000000001";
+		const ticketId = "00000000-0000-4000-8000-000000000002";
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url.endsWith("/historical-orders")) return { ok: true, json: async () => ({
+				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "history@example.invalid",
+					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled",
+					tickets: [{ id: ticketId, project_id: 3, ticket_code: "OLD-CODE", status: "issued",
+						first_name: "Test", last_name: "Buyer" }] }],
+				nextCursor: null,
+			}) };
+			return { ok: true, json: async () => ({ orders: [], nextCursor: null }) };
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(screen.getByText("Historical orders"));
+		fireEvent.click(await screen.findByText("history@example.invalid"));
+		expect(screen.getByText(/OLD-CODE/)).toBeTruthy();
+		expect(screen.getByText(/Imported records are view-only/)).toBeTruthy();
+		expect(screen.queryByText("Refund this ticket (test mode)")).toBeNull();
+	});
+
+	it("retries a confirmed failed sold-out notice only once", async () => {
+		const orderId = "00000000-0000-4000-8000-000000000001";
+		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
+				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
+					quantity: 1, amount_total: 2500, currency: "usd", status: "capacity_exceeded",
+					ticket_email_status: "not_sent", sold_out_notification_status: "failed" }],
+				nextCursor: null,
+			}) };
+			if (url.endsWith("/sold-out-notification-retry") && options?.method === "POST") {
+				return { ok: true, json: async () => ({ result: "accepted" }) };
+			}
+			return { ok: true, json: async () => ({ tickets: [], nextCursor: null }) };
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(await screen.findByText("buyer@example.invalid"));
+		const button = await screen.findByRole("button", { name: "Retry failed sold-out notice" });
+		fireEvent.click(button);
+		expect(await screen.findByRole("status")).toHaveTextContent("delivery is not confirmed");
+		expect(button).toBeDisabled();
+		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/sold-out-notification-retry"))).toHaveLength(1);
+	});
+
+	it("submits a test ticket refund in cents and prevents duplicate submission", async () => {
+		const orderId = "00000000-0000-4000-8000-000000000001";
+		const ticketId = "00000000-0000-4000-8000-000000000002";
+		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
+				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
+					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "accepted" }],
+				nextCursor: null,
+			}) };
+			if (url.endsWith("/refund") && options?.method === "POST") return { ok: true, json: async () => ({ result: "updated" }) };
+			return { ok: true, json: async () => ({ tickets: [{
+				id: ticketId, order_ticket_number: 1, project_id: 3, event_title: "Event",
+				ticket_code: "CODE", status: "issued", first_name: "Test", last_name: "Buyer", refunds: [],
+			}], nextCursor: null }) };
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(await screen.findByText("buyer@example.invalid"));
+		fireEvent.click(await screen.findByText("Refund this ticket (test mode)"));
+		fireEvent.change(screen.getByLabelText("Refund amount in USD"), { target: { value: "12.50" } });
+		const button = screen.getByRole("button", { name: "Submit test refund" });
+		fireEvent.click(button);
+		expect(await screen.findByRole("status")).toHaveTextContent("Refund outcome recorded");
+		expect(button).toBeDisabled();
+		const refundCall = fetchMock.mock.calls.find(([url]) => url.endsWith("/refund"));
+		expect(JSON.parse(String(refundCall?.[1]?.body))).toEqual({ refundId: expect.any(String), amount: 1250 });
+	});
+
+	it("resumes a reserved refund with its original ID and amount", async () => {
+		const orderId = "00000000-0000-4000-8000-000000000001";
+		const ticketId = "00000000-0000-4000-8000-000000000002";
+		const refundId = "00000000-0000-4000-8000-000000000003";
+		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
+				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
+					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "accepted" }],
+				nextCursor: null,
+			}) };
+			if (url.endsWith("/refund") && options?.method === "POST") return { ok: true, json: async () => ({ result: "updated" }) };
+			return { ok: true, json: async () => ({ tickets: [{
+				id: ticketId, order_ticket_number: 1, project_id: 3, event_title: "Event",
+				ticket_code: "CODE", status: "issued", first_name: "Test", last_name: "Buyer",
+				refunds: [{ id: refundId, amount: 1250, status: "reserved" }],
+			}], nextCursor: null }) };
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(await screen.findByText("buyer@example.invalid"));
+		fireEvent.click(await screen.findByRole("button", { name: "Continue reserved refund" }));
+		expect(await screen.findByRole("status")).toHaveTextContent("Refund outcome recorded");
+		const refundCall = fetchMock.mock.calls.find(([url]) => url.endsWith("/refund"));
+		expect(JSON.parse(String(refundCall?.[1]?.body))).toEqual({ refundId, amount: 1250 });
+		expect(screen.queryByText("Refund this ticket (test mode)")).toBeNull();
+	});
+
+	it("searches and verifies an unresolved ticket refund without resubmitting it", async () => {
+		const orderId = "00000000-0000-4000-8000-000000000001";
+		const ticketId = "00000000-0000-4000-8000-000000000002";
+		const refundId = "00000000-0000-4000-8000-000000000003";
+		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
+				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
+					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "accepted" }],
+				nextCursor: null,
+			}) };
+			if (url.endsWith("/candidates")) return { ok: true, json: async () => ({ refundId, candidates: ["re_one"], nextCursor: null }) };
+			if (url.endsWith("/reconciliation") && options?.method === "POST") return { ok: true, json: async () => ({ result: "updated" }) };
+			return { ok: true, json: async () => ({ tickets: [{
+				id: ticketId, order_ticket_number: 1, project_id: 3, event_title: "Event",
+				ticket_code: "CODE", status: "issued", first_name: "Test", last_name: "Buyer",
+				refunds: [{ id: refundId, amount: 1250, status: "unknown" }],
+			}], nextCursor: null }) };
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(await screen.findByText("buyer@example.invalid"));
+		fireEvent.click(await screen.findByRole("button", { name: "Find ticket refund candidates" }));
+		expect(await screen.findByText("Candidate Stripe refund ID: re_one")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Verify ticket refund" }));
+		expect(await screen.findByRole("status")).toHaveTextContent("Refund outcome recorded");
+		expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/refund"))).toBe(false);
+	});
+	it("allows one retry for failed emails and requires review after an ambiguous response", async () => {
+		const orderId = "00000000-0000-4000-8000-000000000001";
+		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
+				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
+					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "failed" }],
+				nextCursor: null,
+			}) };
+			if (url.endsWith("/email-retry") && options?.method === "POST") throw new Error("response lost");
+			return { ok: true, json: async () => ({ tickets: [], nextCursor: null }) };
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.click(await screen.findByText("buyer@example.invalid"));
+		const button = await screen.findByRole("button", { name: "Retry failed email" });
+		fireEvent.click(button);
+		expect(await screen.findByRole("status")).toHaveTextContent("Refresh the order and review its status");
+		expect(button).toBeDisabled();
+		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/email-retry"))).toHaveLength(1);
+	});
+
 	it("expands an order and pages through its tickets", async () => {
 		const fetchMock = vi.fn(async (url: string) => {
 			if (url === "/api/admin/ticketing/orders") {
@@ -42,7 +203,7 @@ describe("ticket orders view", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Load more tickets" }));
 		expect(await screen.findByText("Ticket 2")).toBeTruthy();
 		expect(screen.getByText("Ticket 1")).toBeTruthy();
-		expect(screen.getByText(/Historical orders have not been migrated/)).toBeTruthy();
+		expect(screen.getByText("Historical orders")).toBeTruthy();
 	});
 
 	it("shows errors and allows retry", async () => {
@@ -68,7 +229,7 @@ describe("ticket orders view", () => {
 					{ ...base, id: "00000000-0000-0000-0000-000000000001", user_email: "unknown@example.invalid", amount_total: 2500, capacity_refund: { status: "unknown", stripe_status: null } },
 					{ ...base, id: "00000000-0000-0000-0000-000000000002", user_email: "action@example.invalid", amount_total: 2500, capacity_refund: { status: "pending", stripe_status: "requires_action" } },
 					{ ...base, id: "00000000-0000-0000-0000-000000000003", user_email: "unreserved@example.invalid", amount_total: 2500, capacity_refund: null },
-					{ ...base, id: "00000000-0000-0000-0000-000000000004", user_email: "free@example.invalid", amount_total: 0, capacity_refund: null },
+					{ ...base, id: "00000000-0000-0000-0000-000000000004", user_email: "free@example.invalid", amount_total: 0, capacity_refund: null, sold_out_notification_status: "unknown" },
 				],
 				nextCursor: null,
 			}),
@@ -78,6 +239,7 @@ describe("ticket orders view", () => {
 		expect(screen.getByText("Sold-out refund: Action required")).toBeTruthy();
 		expect(screen.getByText("Sold-out refund: Not reserved; review required")).toBeTruthy();
 		expect(screen.getByText("Sold-out refund: No payment to refund")).toBeTruthy();
+		expect(screen.getByText("Sold-out notice: unknown")).toBeTruthy();
 		expect(screen.queryByRole("button", { name: /refund/i })).toBeNull();
 	});
 
@@ -148,11 +310,13 @@ describe("ticket orders view", () => {
 		);
 	});
 
-	it("searches refund candidates read-only and warns that a search is inconclusive", async () => {
+	it("searches candidates and verifies a refund without creating one", async () => {
 		const orderId = "00000000-0000-4000-8000-000000000001";
 		const refundId = "00000000-0000-4000-8000-000000000002";
 		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
-			if (options?.method && options.method !== "GET") throw new Error("Unexpected write request");
+			if (url.includes("/capacity-refund-reconciliation") && options?.method === "POST") {
+				return { ok: true, json: async () => ({ result: "updated" }) };
+			}
 			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
 				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
 					quantity: 1, amount_total: 2500, currency: "usd", status: "capacity_exceeded",
@@ -176,8 +340,13 @@ describe("ticket orders view", () => {
 			`/api/admin/ticketing/orders/${orderId}/capacity-refund-candidates?cursor=re_previous`,
 			expect.objectContaining({ cache: "no-store" }),
 		);
-		expect(screen.queryByRole("button", { name: /verify.*refund|send.*refund|retry.*refund/i })).toBeNull();
-		expect(fetchMock.mock.calls.every(([, options]) => !options || options.method === undefined)).toBe(true);
+		expect(screen.queryByRole("button", { name: /send.*refund|retry.*refund/i })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Verify refund outcome" }));
+		expect(await screen.findByRole("status")).toHaveTextContent("Refund outcome verified and recorded");
+		expect(fetchMock).toHaveBeenCalledWith(
+			`/api/admin/ticketing/orders/${orderId}/capacity-refund-reconciliation`,
+			expect.objectContaining({ method: "POST", body: JSON.stringify({ refundId, stripeRefundId: "re_found" }) }),
+		);
 	});
 
 	it("keeps an unverified attempt visible and warns when the response is lost", async () => {

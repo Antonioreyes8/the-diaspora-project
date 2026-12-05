@@ -6,6 +6,8 @@ vi.mock("@/lib/admin/guard", () => ({ requireSuperAdmin: mocks.requireSuperAdmin
 
 import { GET } from "@/app/api/admin/ticketing/orders/route";
 import { GET as GETCapacityQueue } from "@/app/api/admin/ticketing/capacity-refunds/route";
+import { GET as GETEmailQueue } from "@/app/api/admin/ticketing/email-attention/route";
+import { GET as GETHistoricalOrders } from "@/app/api/admin/ticketing/historical-orders/route";
 import { proxyTicketingList } from "@/lib/admin/ticketing";
 import { GET as GETRefundCandidates } from "@/app/api/admin/ticketing/orders/[orderId]/capacity-refund-candidates/route";
 
@@ -37,6 +39,30 @@ describe("admin ticketing orders proxy", () => {
 		expect(result.status).toBe(403);
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect((await GETCapacityQueue(new Request("https://main.example/api/admin/ticketing/capacity-refunds"))).status).toBe(403);
+		expect((await GETEmailQueue(new Request("https://main.example/api/admin/ticketing/email-attention"))).status).toBe(403);
+		expect((await GETHistoricalOrders(new Request("https://main.example/api/admin/ticketing/historical-orders"))).status).toBe(403);
+	});
+
+	it("requires the email attention filter to be confirmed", async () => {
+		const request = new Request("https://main.example/api/admin/ticketing/email-attention");
+		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null, filter: "email" }));
+		expect((await GETEmailQueue(request)).status).toBe(200);
+		expect(fetchMock).toHaveBeenCalledWith(
+			new URL("https://ticketing.example/api/internal/admin/orders?attention=email"),
+			expect.objectContaining({ cache: "no-store" }),
+		);
+		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null }));
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		expect((await GETEmailQueue(request)).status).toBe(503);
+		log.mockRestore();
+	});
+
+	it("uses the historical archive endpoint for admins", async () => {
+		expect((await GETHistoricalOrders(new Request("https://main.example/api/admin/ticketing/historical-orders"))).status).toBe(200);
+		expect(fetchMock).toHaveBeenCalledWith(
+			new URL("https://ticketing.example/api/internal/admin/historical-orders"),
+			expect.objectContaining({ cache: "no-store" }),
+		);
 	});
 
 	it("requires the capacity filter to be confirmed by the upstream service", async () => {

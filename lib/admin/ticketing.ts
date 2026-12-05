@@ -50,7 +50,7 @@ export async function proxyTicketingList(
 	request: Request,
 	path: string,
 	key: "orders" | "tickets" | "candidates" | "capacityCandidates",
-	requiredFilter?: "capacity",
+	requiredFilter?: "capacity" | "email",
 ) {
 	const service = ticketingService(path);
 	if (!service) return ticketingResponse({ error: "Ticketing service is not configured" }, 503);
@@ -125,7 +125,47 @@ export async function proxyEmailReconciliation(
 	orderId: string,
 	payload: { attemptId: string; emailId: string; actorId: string },
 ) {
-	const service = ticketingService(`/api/internal/admin/orders/${orderId}/email-reconciliation`);
+	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/email-reconciliation`, payload, "email");
+}
+
+export async function proxyCapacityRefundReconciliation(
+	orderId: string,
+	payload: { refundId: string; stripeRefundId: string; actorId: string },
+) {
+	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/capacity-refund-reconciliation`, payload, "refund");
+}
+
+export async function proxyEmailRetry(
+	orderId: string,
+	payload: { attemptId: string; actorId: string },
+) {
+	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/email-retry`, payload, "retry");
+}
+
+export async function proxySoldOutNotificationRetry(
+	orderId: string,
+	payload: { attemptId: string; actorId: string },
+) {
+	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/sold-out-notification-retry`, payload, "retry");
+}
+
+export async function proxyTicketRefund(
+	orderId: string,
+	ticketId: string,
+	payload: { refundId: string; actorId: string; amount: number },
+) {
+	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/tickets/${ticketId}/refund`, payload, "ticket refund");
+}
+
+export async function proxyTicketRefundReconciliation(
+	orderId: string, ticketId: string, refundId: string,
+	payload: { stripeRefundId: string; actorId: string },
+) {
+	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/tickets/${ticketId}/refunds/${refundId}/reconciliation`, payload, "refund");
+}
+
+async function proxyReconciliation(path: string, payload: object, kind: "email" | "refund" | "retry" | "ticket refund") {
+	const service = ticketingService(path);
 	if (!service) return ticketingResponse({ error: "Ticketing service is not configured" }, 503);
 	let upstream: Response;
 	try {
@@ -135,25 +175,27 @@ export async function proxyEmailReconciliation(
 			body: JSON.stringify(payload),
 			cache: "no-store",
 			redirect: "error",
-			signal: AbortSignal.timeout(20000),
+			signal: AbortSignal.timeout(kind === "retry" || kind === "ticket refund" ? 45000 : 20000),
 		});
 	} catch {
-		console.error("Ticketing email verification request failed");
+		console.error(`Ticketing ${kind} verification request failed`);
 		return ticketingResponse({ error: "Could not verify or record the outcome. Refresh and check before trying again." }, 503);
 	}
-	if (upstream.status === 422) return ticketingResponse({ error: "This email does not verify the attempt." }, 422);
+	if (kind === "email" && upstream.status === 422) return ticketingResponse({ error: "This email does not verify the attempt." }, 422);
 	if (!upstream.ok) {
-		console.error("Ticketing email verification was unsuccessful", upstream.status);
+		console.error(`Ticketing ${kind} verification was unsuccessful`, upstream.status);
 		return ticketingResponse({ error: "Could not verify or record the outcome. Refresh and check before trying again." }, 503);
 	}
 	try {
 		const data: unknown = await upstream.json();
-		if (!isObject(data) || (data.result !== "updated" && data.result !== "already_current")) {
+		if (!isObject(data) || (kind === "retry"
+			? data.result !== "accepted" && data.result !== "already_exists"
+			: data.result !== "updated" && data.result !== "already_current")) {
 			throw new Error("Invalid reconciliation response");
 		}
 		return ticketingResponse({ result: data.result });
 	} catch {
-		console.error("Ticketing email verification returned an invalid response");
+		console.error(`Ticketing ${kind} verification returned an invalid response`);
 		return ticketingResponse({ error: "Could not verify or record the outcome. Refresh and check before trying again." }, 503);
 	}
 }
