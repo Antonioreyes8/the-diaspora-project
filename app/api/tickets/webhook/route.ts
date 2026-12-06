@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import {
-	PermanentTicketEventError,
-	processTicketPaymentEvent,
-} from "@/lib/tickets/fulfillment";
-import { getStripe } from "@/lib/tickets/stripe";
+import { getStripe } from "@/lib/stripe";
 import { ticketingServiceOrigin } from "@/lib/ticketing-service";
 
 export const runtime = "nodejs";
@@ -63,24 +59,9 @@ export async function POST(request: Request) {
 		}
 	}
 
-	if (
-		(event.type === "checkout.session.completed" ||
-			event.type === "checkout.session.async_payment_succeeded") &&
-		event.data.object.mode === "payment"
-	) {
-		try {
-			await processTicketPaymentEvent(event.data.object.id, event.id);
-		} catch (paymentError) {
-			if (paymentError instanceof PermanentTicketEventError) {
-				console.error("Discarding invalid Stripe ticket event", paymentError);
-				return NextResponse.json({ received: true });
-			}
-			console.error("Could not fulfill Stripe ticket event", paymentError);
-			return NextResponse.json(
-				{ error: "Payment processing is temporarily unavailable" },
-				{ status: 503 },
-			);
-		}
+	if ((event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded")
+		&& event.data.object.metadata?.cart_items) {
+		console.warn("Legacy ticket checkout event received after retirement; no fulfillment was attempted.");
 	}
 
 	return NextResponse.json({ received: true });

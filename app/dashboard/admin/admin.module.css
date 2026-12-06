@@ -58,6 +58,26 @@
 	border-bottom-color: #d3d3d3;
 }
 
+.sectionHeading {
+	font-family: "HelveticaNeue", sans-serif;
+	font-size: 1.4rem;
+	font-weight: 700;
+	margin: 0 0 8px;
+}
+
+.sectionDescription {
+	font-size: 1rem;
+	line-height: 1.5;
+	margin: 0 0 24px;
+}
+
+.subheading {
+	font-family: "HelveticaNeue", sans-serif;
+	font-size: 1.1rem;
+	font-weight: 700;
+	margin: 28px 0 12px;
+}
+
 .periodTabs {
 	display: flex;
 	gap: 8px;
@@ -103,6 +123,7 @@
 	cursor: pointer;
 	padding: 16px 18px;
 	line-height: 1.5;
+	overflow-wrap: anywhere;
 }
 
 .ticketOrder summary:hover {
@@ -119,14 +140,23 @@
 .ticketDetails {
 	padding: 0 18px 18px;
 	line-height: 1.5;
+	overflow-wrap: anywhere;
 }
 
 .ticketRow {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 18px;
-	padding: 10px 0;
+	display: grid;
+	gap: 6px;
+	padding: 16px 0;
 	border-top: 1px solid #555;
+}
+
+.ticketRow .actionButton {
+	justify-self: start;
+}
+
+.ticketOrder > div:not(.ticketDetails) {
+	padding: 0 18px 12px;
+	overflow-wrap: anywhere;
 }
 
 .inviteForm {
@@ -252,6 +282,10 @@
 
 	.periodTabs {
 		flex-wrap: wrap;
+	}
+
+	.orderFilter select {
+		max-width: 100%;
 	}
 
 	.scrollHint {

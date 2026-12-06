@@ -16,6 +16,9 @@ import path from "path";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+	async redirects() {
+		return [{ source: "/tickets/:path*", destination: "/ticketing", permanent: true }];
+	},
 	async rewrites() {
 		const origin = process.env.NODE_ENV === "development" && process.env.TICKETING_SERVICE_URL
 			? process.env.TICKETING_SERVICE_URL

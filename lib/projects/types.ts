@@ -47,9 +47,6 @@ export type Project = {
 	title: string;
 	dateLabel: string;
 	location?: string;
-	ticketPrice?: number;
-	capacity?: number | null;
-	maxTicketsPerOrder?: number;
 	visibilityStatus: ProjectVisibility;
 	img: string;
 	description: string;

@@ -149,10 +149,10 @@ export default function AdminDashboard() {
 				<div className={styles.adminLinks}>
 					<Link href="/dashboard/profile">Back to profile</Link>
 				</div>
-				<AdminNav active="access" />
-				<h2>Access management</h2>
-				<p>Invite collaborators and manage their access.</p>
 			</div>
+			<AdminNav active="access" />
+			<h2 className={styles.sectionHeading}>Access management</h2>
+			<p className={styles.sectionDescription}>Invite collaborators and manage their access.</p>
 
 			{error && <p className={styles.errorText}>{error}</p>}
 

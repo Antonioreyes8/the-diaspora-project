@@ -28,6 +28,7 @@ type Ticket = {
 	status: string;
 	first_name: string | null;
 	last_name: string | null;
+	paid_amount?: number | null;
 	refunds?: { id: string; amount: number; status: string }[];
 };
 
@@ -71,6 +72,8 @@ function isTicket(value: unknown): value is Ticket {
 		&& typeof value.project_id === "number" && Number.isSafeInteger(value.project_id)
 		&& (value.event_title === null || typeof value.event_title === "string")
 		&& typeof value.ticket_code === "string" && typeof value.status === "string"
+		&& (value.paid_amount === undefined || value.paid_amount === null
+			|| (typeof value.paid_amount === "number" && Number.isSafeInteger(value.paid_amount) && value.paid_amount >= 0))
 		&& (value.refunds === undefined || (Array.isArray(value.refunds) && value.refunds.every((refund: unknown) =>
 			isObject(refund) && typeof refund.id === "string" && uuidPattern.test(refund.id)
 			&& typeof refund.amount === "number" && Number.isSafeInteger(refund.amount) && refund.amount > 0
@@ -279,19 +282,19 @@ function TicketRefundVerification({ orderId, ticketId, refundId }: { orderId: st
 	</div>;
 }
 
-function TicketRefund({ orderId, ticket, mode }: { orderId: string; ticket: Ticket; mode: "test" | "live" }) {
-	const [amount, setAmount] = useState("");
+function TicketRefund({ orderId, ticket }: { orderId: string; ticket: Ticket }) {
 	const [refundId, setRefundId] = useState<string | null>(null);
 	const [message, setMessage] = useState("");
 	const [busy, setBusy] = useState(false);
 	async function submit(existing?: { id: string; amount: number }) {
 		if (busy || refundId) return;
-		const match = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(amount.trim());
-		const cents = existing?.amount ?? (match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : NaN);
-		if (!Number.isSafeInteger(cents) || cents <= 0) {
-			setMessage("Enter a positive amount in dollars, with no more than two decimal places.");
+		const cents = existing?.amount ?? ticket.paid_amount;
+		if (typeof cents !== "number" || !Number.isSafeInteger(cents) || cents <= 0) {
+			setMessage("There is no verified payment available to refund for this ticket.");
 			return;
 		}
+		const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+		if (!window.confirm(`Refund ${formatted} for this ticket? A successful refund invalidates the ticket.`)) return;
 		const id = existing?.id ?? crypto.randomUUID();
 		setRefundId(id);
 		setBusy(true);
@@ -320,14 +323,12 @@ function TicketRefund({ orderId, ticket, mode }: { orderId: string; ticket: Tick
 			{refund.status === "reserved" && <p>Only the admin who created this reservation can continue it.</p>}
 			{refund.status !== "reserved" && <TicketRefundVerification orderId={orderId} ticketId={ticket.id} refundId={refund.id} />}
 		</div>)}
-		{!ticket.refunds?.length && <details>
-			<summary>Refund this ticket ({mode} mode)</summary>
-			<p>A successful refund invalidates this ticket. Only one refund request is allowed per ticket; unresolved or failed requests require review. Enter the amount accounting for discounts.</p>
-			<label>Refund amount in USD <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} disabled={busy || refundId !== null} /></label>
+		{!ticket.refunds?.length && ticket.paid_amount != null && ticket.paid_amount > 0 &&
 			<button className={styles.actionButton} disabled={busy || refundId !== null} onClick={() => void submit()}>
-				{busy ? "Starting refund…" : `Submit ${mode} refund`}
-			</button>
-		</details>}
+				{busy ? "Starting refund…" : "Refund ticket"}
+			</button>}
+		{!ticket.refunds?.length && ticket.paid_amount === 0 && <p>No payment to refund for this ticket.</p>}
+		{!ticket.refunds?.length && ticket.paid_amount == null && <p>Ticket payment amount unavailable; refunds are disabled.</p>}
 		{refundId && <p>Refund request: {refundId}</p>}
 		{message && <p role="status">{message}</p>}
 	</div>;
@@ -347,8 +348,9 @@ function OrderTickets({ order }: { order: Order }) {
 					<span>{[ticket.first_name, ticket.last_name].filter(Boolean).join(" ") || "Name unavailable"}</span>
 					<span>Code: {ticket.ticket_code}</span>
 					<span>Status: {ticket.status}</span>
+					{ticket.paid_amount != null && <span>Paid: {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(ticket.paid_amount / 100)}</span>}
 					{order.status === "fulfilled" && uuidPattern.test(ticket.id) && order.refund_available && order.payment_mode
-						&& <TicketRefund orderId={orderId} ticket={ticket} mode={order.payment_mode} />}
+						&& <TicketRefund orderId={orderId} ticket={ticket} />}
 				</div>
 			))}
 			{loaded && items.length === 0 && <p>No tickets have been issued for this order.</p>}
@@ -372,6 +374,7 @@ function OrderRow({ order, events, missingDate, onUpdated }: {
 	const [retryAttempted, setRetryAttempted] = useState(false);
 	async function retryEmail() {
 		if (retryBusy || retryAttempted) return;
+		if (!window.confirm(`Resend the ticket email to ${order.user_email}?`)) return;
 		setRetryBusy(true);
 		setRetryAttempted(true);
 		try {
@@ -441,10 +444,9 @@ function OrderRow({ order, events, missingDate, onUpdated }: {
 						<VerifyProviderRecord path={`/api/admin/ticketing/orders/${order.id}/email-reconciliation`}
 							field="emailId" label="Resend email ID" pattern={uuidPattern} onVerified={() => setVerified(true)} />
 					</div>}
-				{order.status === "fulfilled" && order.ticket_email_status === "failed" && <>
-					<p>A retry sends another email only if the previous attempt is confirmed failed.</p>
+				{order.status === "fulfilled" && ["accepted", "failed"].includes(order.ticket_email_status) && <>
 					<button className={styles.actionButton} disabled={retryBusy || retryAttempted} onClick={() => void retryEmail()}>
-						{retryBusy ? "Retrying email…" : "Retry failed email"}
+						{retryBusy ? "Sending email…" : "Resend ticket email"}
 					</button>
 					{retryMessage && <p role="status">{retryMessage}</p>}
 				</>}
@@ -453,13 +455,12 @@ function OrderRow({ order, events, missingDate, onUpdated }: {
 	);
 }
 
-function HistoricalOrders({ period }: { period: Period }) {
+function HistoricalOrders() {
 	const { items, nextCursor, loading, loaded, error, load } = usePagedRecords(
 		"/api/admin/ticketing/historical-orders", "orders", isHistoricalOrder,
 	);
 	const dates = useEventDates(items.flatMap((order) => order.tickets.map((ticket) => ticket.project_id)));
-	const visible = dates && !dates.error
-		? items.filter((order) => matchesPeriod(order.tickets.map((ticket) => ticket.project_id), dates.events, period)) : [];
+	const visible = items;
 	return <div className={styles.ticketDetails}>
 		<p>Imported from the previous ticket system · View only</p>
 		{visible.map((order) => <details className={styles.ticketOrder} key={order.id}>
@@ -475,7 +476,7 @@ function HistoricalOrders({ period }: { period: Period }) {
 			</p>)}
 			{order.tickets.length === 0 && <p>No tickets recorded for this order.</p>}
 		</details>)}
-		{loaded && dates && !dates.error && visible.length === 0 && <p>No matching imported orders in the loaded records.</p>}
+		{loaded && visible.length === 0 && <p>No imported orders in the loaded records.</p>}
 		{dates?.error && <p className={styles.errorText} role="alert">{dates.error}</p>}
 		{error && <p className={styles.errorText} role="alert">{error}</p>}
 		{loading && <p>Loading historical orders…</p>}
@@ -509,8 +510,8 @@ export default function TicketOrders() {
 	const [period, setPeriod] = useState<Period>("upcoming");
 	return (
 		<section aria-label="Ticketing orders">
-			<h2>Ticket orders</h2>
-			<p>Orders are grouped by event date. Orders spanning both periods appear in both views; orders with unavailable dates remain visible for review.</p>
+			<h2 className={styles.sectionHeading}>Ticket orders</h2>
+			<p className={styles.sectionDescription}>Browse orders by event date. Orders with unavailable dates appear in both views for review.</p>
 			<div className={styles.periodTabs} aria-label="Order event period">
 				<button type="button" aria-pressed={period === "upcoming"} onClick={() => setPeriod("upcoming")}>Upcoming events</button>
 				<button type="button" aria-pressed={period === "past"} onClick={() => setPeriod("past")}>Past events</button>
@@ -525,11 +526,11 @@ export default function TicketOrders() {
 					<option value="email">Ticket emails needing review</option>
 				</select>
 			</label>
-			<h3>Ticketing orders</h3>
+			<h3 className={styles.subheading}>Ticketing orders</h3>
 			<CurrentOrders key={filter} filter={filter} period={period} />
-			{filter === "all" && <section>
-				<h3>Imported orders</h3>
-				<HistoricalOrders period={period} />
+			{filter === "all" && period === "past" && <section>
+				<h3 className={styles.subheading}>Imported orders</h3>
+				<HistoricalOrders />
 			</section>}
 		</section>
 	);

@@ -34,7 +34,7 @@ export default function Footer() {
 						</Link>
 					</p>
 					<p>
-						<Link href="/tickets" className={styles.link}>
+						<Link href="/ticketing" className={styles.link}>
 							Tickets
 						</Link>
 					</p>

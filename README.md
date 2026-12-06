@@ -95,16 +95,17 @@ The ticketing admin proxy uses server-only `TICKETING_SERVICE_URL`
 `TICKETING_ADMIN_API_TOKEN` (the same random token configured on the ticketing
 service). Never expose or commit the token. The admin ticket page groups orders
 by current event dates; orders spanning both periods appear in both views, and
-missing dates remain visible for review. Imported orders are view-only. Refund
+missing dates remain visible for review. Imported orders are view-only and
+appear under past events regardless of their event dates. Refund
 actions are available only when an order's payment mode matches the service.
 For unresolved email attempts, admins can enter a Resend email ID to verify
 acceptance. Verification records successful matches and the admin actor.
 Acceptance does not confirm delivery. The ticketing service needs a Resend API
 key with read access for this workflow.
 
-The existing Stripe endpoint `/api/tickets/webhook` continues to process legacy
-checkout payments and forwards new ticketing checkout and refund events to the
-standalone service. Both services must use the same signing secret for that
+The existing Stripe endpoint `/api/tickets/webhook` forwards ticketing checkout
+and refund events to the standalone service; legacy fulfillment is retired.
+Both services must use the same signing secret for that
 endpoint. Configure the endpoint for `checkout.session.completed`,
 `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`,
 and `refund.failed`. Failed forwarding returns a retryable error to Stripe.
@@ -117,40 +118,12 @@ npm run dev
 
 5. Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### Ticket confirmation emails
+### Ticketing
 
-Ticket emails are sent from the Stripe payment webhook after the database has
-issued the tickets. To enable delivery:
-
-1. Create a Resend account, add a domain you control, and publish the DNS
-   records Resend provides to verify it.
-2. Create a Resend API key and choose a sender address on that verified domain,
-   such as `The Diaspora Project <tickets@your-domain.example>`.
-3. Add these server-only variables to `.env.local` for local testing and to the
-   hosting provider for production:
-
-   ```env
-   RESEND_API_KEY=re_your_api_key
-   RESEND_FROM_EMAIL="The Diaspora Project <tickets@your-domain.example>"
-   ```
-
-4. Apply
-   [`supabase/migrations/20261019000004_ticket_order_email_delivery.sql`](./supabase/migrations/20261019000004_ticket_order_email_delivery.sql)
-   to the same Supabase project used by the app. It adds fields used to record
-   successful ticket email delivery.
-5. Restart the local server or redeploy after setting the environment values.
-   Complete a Stripe test-mode purchase and confirm the buyer receives an
-      email containing each event poster, buyer name, ticket code, and inline QR
-      code generated from that ticket's Supabase `qr_token`. The post-checkout
-      event page checks webhook delivery status and confirms the email only after
-      delivery succeeds.
-
-   Event ticket pages show the remaining count derived from the project's
-   `capacity` and the exact count of `paid`, `issued`, and `checked_in` tickets.
-
-The Resend request uses a stable order idempotency key so Stripe webhook retries
-do not normally send duplicate messages. Do not use a Resend test sender for
-real customers; production messages require a verified sending domain.
+New purchases and ticket emails are handled by the standalone ticketing service.
+See [ticketing setup](./TICKETS_SETUP.md) for the shared webhook and legacy
+dependencies, and the [ticketing service README](../diaspora-ticketing/README.md)
+for service configuration and recovery.
 
 ### Build for Production
 

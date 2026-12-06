@@ -77,7 +77,7 @@ const socialLinks: LinkItem[] = [
 
 const RSVP_LINK: LinkItem = {
 	title: "Tickets for DiasporaWeen 10/25 in Denton, Tx!!!!!",
-	url: "https://thediasporaproject.org/tickets",
+	url: "https://thediasporaproject.org/ticketing",
 	icon: faStar,
 };
 
