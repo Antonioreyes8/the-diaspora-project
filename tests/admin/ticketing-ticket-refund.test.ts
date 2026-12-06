@@ -42,7 +42,7 @@ describe("admin ticket refund proxy", () => {
 	it("passes the authenticated actor and ticket-scoped request", async () => {
 		expect(await (await POST(request("https://main.example"), context)).json()).toEqual({ result: "updated" });
 		const [url, options] = fetchMock.mock.calls[0];
-		expect(url.toString()).toBe(`https://ticketing.example/api/internal/admin/orders/${orderId}/tickets/${ticketId}/refund`);
+		expect(url.toString()).toBe(`https://ticketing.example/ticketing/api/internal/admin/orders/${orderId}/tickets/${ticketId}/refund`);
 		expect(JSON.parse(options.body)).toEqual({ refundId, actorId, amount: 1250 });
 	});
 

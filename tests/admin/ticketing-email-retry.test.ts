@@ -40,7 +40,7 @@ describe("admin email retry proxy", () => {
 	it("sends the authenticated actor and preserves the retry outcome", async () => {
 		expect(await (await POST(request("https://main.example"), context)).json()).toEqual({ result: "accepted" });
 		const [url, options] = fetchMock.mock.calls[0];
-		expect(url.toString()).toBe(`https://ticketing.example/api/internal/admin/orders/${orderId}/email-retry`);
+		expect(url.toString()).toBe(`https://ticketing.example/ticketing/api/internal/admin/orders/${orderId}/email-retry`);
 		expect(JSON.parse(options.body)).toEqual({ attemptId, actorId });
 	});
 

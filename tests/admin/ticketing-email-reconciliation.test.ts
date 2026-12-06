@@ -44,7 +44,7 @@ describe("admin email reconciliation proxy", () => {
 		const result = await POST(request("https://main.example"), context);
 		expect(await result.json()).toEqual({ result: "updated" });
 		const [url, options] = fetchMock.mock.calls[0];
-		expect(url.toString()).toBe(`https://ticketing.example/api/internal/admin/orders/${orderId}/email-reconciliation`);
+		expect(url.toString()).toBe(`https://ticketing.example/ticketing/api/internal/admin/orders/${orderId}/email-reconciliation`);
 		expect(options.headers.Authorization).toBe(`Bearer ${token}`);
 		expect(JSON.parse(options.body)).toEqual({ attemptId, emailId, actorId });
 	});

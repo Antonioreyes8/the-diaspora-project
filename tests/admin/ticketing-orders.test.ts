@@ -44,7 +44,7 @@ describe("admin ticketing orders proxy", () => {
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null, filter: "email" }));
 		expect((await GET(request)).status).toBe(200);
 		expect(fetchMock).toHaveBeenCalledWith(
-			new URL("https://ticketing.example/api/internal/admin/orders?attention=email"),
+			new URL("https://ticketing.example/ticketing/api/internal/admin/orders?attention=email"),
 			expect.objectContaining({ cache: "no-store" }),
 		);
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null }));
@@ -56,7 +56,7 @@ describe("admin ticketing orders proxy", () => {
 	it("uses the historical archive endpoint for admins", async () => {
 		expect((await GETHistoricalOrders(new Request("https://main.example/api/admin/ticketing/historical-orders"))).status).toBe(200);
 		expect(fetchMock).toHaveBeenCalledWith(
-			new URL("https://ticketing.example/api/internal/admin/historical-orders"),
+			new URL("https://ticketing.example/ticketing/api/internal/admin/historical-orders"),
 			expect.objectContaining({ cache: "no-store" }),
 		);
 	});
@@ -67,7 +67,7 @@ describe("admin ticketing orders proxy", () => {
 		const result = await GET(request);
 		expect(result.status).toBe(200);
 		expect(fetchMock).toHaveBeenCalledWith(
-			new URL("https://ticketing.example/api/internal/admin/orders?attention=capacity&cursor=abc"),
+			new URL("https://ticketing.example/ticketing/api/internal/admin/orders?attention=capacity&cursor=abc"),
 			expect.objectContaining({ cache: "no-store" }),
 		);
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null }));
@@ -79,7 +79,7 @@ describe("admin ticketing orders proxy", () => {
 	it("passes the server-only token and cursor without returning the token", async () => {
 		const result = await GET(new Request("https://main.example/api/admin/ticketing/orders?cursor=abc"));
 		expect(fetchMock).toHaveBeenCalledWith(
-			new URL("https://ticketing.example/api/internal/admin/orders?cursor=abc"),
+			new URL("https://ticketing.example/ticketing/api/internal/admin/orders?cursor=abc"),
 			expect.objectContaining({
 				headers: { Authorization: `Bearer ${token}` },
 				cache: "no-store",

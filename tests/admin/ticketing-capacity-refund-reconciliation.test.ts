@@ -41,7 +41,7 @@ describe("admin capacity refund reconciliation proxy", () => {
 		const result = await POST(request("https://main.example"), context);
 		expect(await result.json()).toEqual({ result: "updated" });
 		const [url, options] = fetchMock.mock.calls[0];
-		expect(url.toString()).toBe(`https://ticketing.example/api/internal/admin/orders/${orderId}/capacity-refund-reconciliation`);
+		expect(url.toString()).toBe(`https://ticketing.example/ticketing/api/internal/admin/orders/${orderId}/capacity-refund-reconciliation`);
 		expect(options.headers.Authorization).toBe(`Bearer ${token}`);
 		expect(JSON.parse(options.body)).toEqual({ refundId, stripeRefundId: "re_one", actorId });
 	});

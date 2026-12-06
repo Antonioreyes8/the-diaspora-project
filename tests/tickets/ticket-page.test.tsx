@@ -37,11 +37,18 @@ describe("tickets page", () => {
 		expect(mocks.getTicketEvents).not.toHaveBeenCalled();
 	});
 
+	it("allows an explicitly configured ticketing path", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		vi.stubEnv("TICKETING_STOREFRONT_URL", "https://tickets.example/ticketing/");
+		await expect(TicketsPage()).rejects.toThrow("redirect");
+		expect(mocks.redirect).toHaveBeenCalledWith("https://tickets.example/ticketing");
+	});
+
 	it("opens the local ticketing app in development", async () => {
 		vi.stubEnv("NODE_ENV", "development");
 		vi.stubEnv("TICKETING_SERVICE_URL", "http://localhost:48712");
 		await expect(TicketsPage()).rejects.toThrow("redirect");
-		expect(mocks.redirect).toHaveBeenCalledWith("http://localhost:48712");
+		expect(mocks.redirect).toHaveBeenCalledWith("http://localhost:48712/ticketing");
 		expect(mocks.getTicketEvents).not.toHaveBeenCalled();
 	});
 

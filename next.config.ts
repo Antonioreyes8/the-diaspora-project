@@ -16,6 +16,18 @@ import path from "path";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+	async rewrites() {
+		const origin = process.env.NODE_ENV === "development" && process.env.TICKETING_SERVICE_URL
+			? process.env.TICKETING_SERVICE_URL
+			: "https://diaspora-ticketing.vercel.app";
+		const url = new URL(origin);
+		const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+		if ((url.protocol !== "https:" && !(local && url.protocol === "http:"))
+			|| url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+			throw new Error("Invalid ticketing service URL.");
+		}
+		return [{ source: "/ticketing/:path*", destination: `${url.origin}/ticketing/:path*` }];
+	},
 	turbopack: {
 		root: path.resolve(__dirname),
 	},

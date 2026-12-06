@@ -4,11 +4,11 @@ export function ticketingStorefrontUrl(): string | null {
 		if (!URL.canParse(configured)) throw new Error("Invalid ticketing storefront URL.");
 		const url = new URL(configured);
 		if (url.protocol !== "https:" || url.username || url.password
-			|| url.pathname !== "/" || url.search || url.hash
+			|| !["/", "/ticketing", "/ticketing/"].includes(url.pathname) || url.search || url.hash
 			|| ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
 			throw new Error("Invalid ticketing storefront URL.");
 		}
-		return url.origin;
+		return `${url.origin}${url.pathname === "/" ? "" : "/ticketing"}`;
 	}
 	if (process.env.NODE_ENV === "production") return "https://diaspora-ticketing.vercel.app";
 
@@ -22,7 +22,7 @@ export function ticketingStorefrontUrl(): string | null {
 				|| url.pathname !== "/" || url.search || url.hash) {
 				throw new Error("Invalid local ticketing service URL.");
 			}
-			return url.origin;
+			return `${url.origin}/ticketing`;
 		}
 	}
 	return null;

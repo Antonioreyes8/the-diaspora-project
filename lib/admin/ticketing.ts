@@ -38,7 +38,7 @@ function ticketingService(path: string) {
 		) {
 			throw new Error("Invalid service URL");
 		}
-		url = new URL(path, base);
+		url = new URL(`/ticketing${path}`, base);
 	} catch {
 		console.error("Ticketing admin service URL is invalid");
 		return null;
