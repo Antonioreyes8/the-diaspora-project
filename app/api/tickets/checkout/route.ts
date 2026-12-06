@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getStripe } from "@/lib/tickets/stripe";
+import { ticketingStorefrontUrl } from "@/lib/tickets/storefront";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+	if (ticketingStorefrontUrl()) {
+		return NextResponse.json({ error: "Ticket checkout has moved." }, { status: 503 });
+	}
 	let body: { projectId?: unknown; quantity?: unknown; items?: unknown };
 	try {
 		body = await request.json();

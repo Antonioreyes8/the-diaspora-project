@@ -3,13 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	getTicketEvents: vi.fn().mockResolvedValue([]),
 	redirect: vi.fn(() => { throw new Error("redirect"); }),
+	getProjectBySlug: vi.fn().mockResolvedValue({ title: "Test", img: "/test.png", dateLabel: "Test", description: "" }),
+	getSupabaseAdmin: vi.fn(),
 }));
 
 vi.mock("@/lib/tickets/catalog", () => ({ getTicketEvents: mocks.getTicketEvents }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/app/tickets/ticketShop", () => ({ default: () => null }));
+vi.mock("@/lib/projects/queries", () => ({ getProjectBySlug: mocks.getProjectBySlug }));
+vi.mock("@/lib/tickets/availability", () => ({ getAvailableTicketCount: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: mocks.getSupabaseAdmin }));
+vi.mock("@/lib/tickets/stripe", () => ({ getStripe: vi.fn() }));
 
 import TicketsPage from "@/app/tickets/page";
+import TicketPage from "@/app/tickets/[slug]/page";
+import { POST } from "@/app/api/tickets/checkout/route";
 
 beforeEach(() => {
 	vi.stubEnv("TICKETING_STOREFRONT_URL", "");
@@ -37,16 +45,37 @@ describe("tickets page", () => {
 		expect(mocks.getTicketEvents).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		["production", "http://localhost:48712"],
-		["development", "https://ticketing.example"],
-	])("keeps the existing checkout for %s with %s", async (env, url) => {
-		vi.stubEnv("NODE_ENV", env);
+	it("routes production ticket traffic to the new storefront", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		await expect(TicketsPage()).rejects.toThrow("redirect");
+		expect(mocks.redirect).toHaveBeenCalledWith("https://diaspora-ticketing.vercel.app");
+	});
+
+	it("keeps the existing checkout in development with a remote service", async () => {
+		vi.stubEnv("NODE_ENV", "development");
 		vi.stubEnv("TICKETING_STOREFRONT_URL", "");
-		vi.stubEnv("TICKETING_SERVICE_URL", url);
+		vi.stubEnv("TICKETING_SERVICE_URL", "https://ticketing.example");
 		await TicketsPage();
 		expect(mocks.redirect).not.toHaveBeenCalled();
 		expect(mocks.getTicketEvents).toHaveBeenCalled();
+	});
+
+	it("redirects old event links but preserves old checkout success pages", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		const params = Promise.resolve({ slug: "event" });
+		await expect(TicketPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow("redirect");
+		expect(mocks.getProjectBySlug).not.toHaveBeenCalled();
+		vi.clearAllMocks();
+		await TicketPage({ params, searchParams: Promise.resolve({ ticket: "success", session_id: "cs_old" }) });
+		expect(mocks.redirect).not.toHaveBeenCalled();
+		expect(mocks.getProjectBySlug).toHaveBeenCalledWith("event");
+	});
+
+	it("blocks new legacy checkout requests after cutover", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		const response = await POST(new Request("https://main.example/api/tickets/checkout", { method: "POST" }));
+		expect(response.status).toBe(503);
+		expect(mocks.getSupabaseAdmin).not.toHaveBeenCalled();
 	});
 
 	it.each(["http://tickets.example", "https://localhost:3000", "https://tickets.example/path"])(

@@ -1,7 +1,8 @@
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getProjectBySlug } from "@/lib/projects/queries";
 import { getAvailableTicketCount } from "@/lib/tickets/availability";
+import { ticketingStorefrontUrl } from "@/lib/tickets/storefront";
 import TicketCheckout from "../ticketCheckout";
 import TicketDeliveryStatus from "../ticketDeliveryStatus";
 import styles from "../ticket-page.module.css";
@@ -14,6 +15,8 @@ export default async function TicketPage({
 	searchParams: Promise<{ ticket?: string; session_id?: string }>;
 }) {
 	const [{ slug }, query] = await Promise.all([params, searchParams]);
+	const storefrontUrl = ticketingStorefrontUrl();
+	if (storefrontUrl && !(query.ticket === "success" && query.session_id)) redirect(storefrontUrl);
 	const event = await getProjectBySlug(slug);
 	if (!event) notFound();
 	const availableTickets =
@@ -57,18 +60,18 @@ export default async function TicketPage({
 					{query.ticket === "success" && query.session_id && (
 						<TicketDeliveryStatus sessionId={query.session_id} />
 					)}
-					{event.id && event.ticketPrice ? (
+					{!storefrontUrl && event.id && event.ticketPrice ? (
 						<TicketCheckout
 							projectId={event.id}
 							price={event.ticketPrice}
 							maxTicketsPerOrder={event.maxTicketsPerOrder ?? 5}
 							availableTickets={availableTickets}
 						/>
-					) : (
+					) : !storefrontUrl ? (
 						<p className={styles.notForSale}>
 							Tickets are not available for this event.
 						</p>
-					)}
+					) : null}
 				</div>
 			</article>
 		</main>
