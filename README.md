@@ -102,6 +102,13 @@ Acceptance does not confirm delivery. The ticketing service needs a Resend API k
 with read access for this workflow. These settings do not migrate old orders or enable
 refunds or email retries.
 
+The existing Stripe endpoint `/api/tickets/webhook` continues to process legacy
+checkout payments and forwards new ticketing checkout and refund events to the
+standalone service. Both services must use the same signing secret for that
+endpoint. Configure the endpoint for `checkout.session.completed`,
+`checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`,
+and `refund.failed`. Failed forwarding returns a retryable error to Stripe.
+
 4. Start the development server:
 
 ```bash

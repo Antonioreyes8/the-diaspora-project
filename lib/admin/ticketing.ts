@@ -1,4 +1,5 @@
 import "server-only";
+import { ticketingServiceOrigin } from "@/lib/ticketing-service";
 
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -23,22 +24,7 @@ function ticketingService(path: string) {
 
 	let url: URL;
 	try {
-		const base = new URL(serviceUrl);
-		const local =
-			base.hostname === "localhost" ||
-			base.hostname === "127.0.0.1" ||
-			base.hostname === "[::1]";
-		if (
-			(base.protocol !== "https:" && !(local && base.protocol === "http:")) ||
-			base.username ||
-			base.password ||
-			base.pathname !== "/" ||
-			base.search ||
-			base.hash
-		) {
-			throw new Error("Invalid service URL");
-		}
-		url = new URL(`/ticketing${path}`, base);
+		url = new URL(`/ticketing${path}`, ticketingServiceOrigin(serviceUrl));
 	} catch {
 		console.error("Ticketing admin service URL is invalid");
 		return null;
