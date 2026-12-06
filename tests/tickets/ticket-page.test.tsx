@@ -55,7 +55,7 @@ describe("tickets page", () => {
 	it("routes production ticket traffic to the new storefront", async () => {
 		vi.stubEnv("NODE_ENV", "production");
 		await expect(TicketsPage()).rejects.toThrow("redirect");
-		expect(mocks.redirect).toHaveBeenCalledWith("https://diaspora-ticketing.vercel.app");
+		expect(mocks.redirect).toHaveBeenCalledWith("https://thediasporaproject.org/ticketing");
 	});
 
 	it("keeps the existing checkout in development with a remote service", async () => {

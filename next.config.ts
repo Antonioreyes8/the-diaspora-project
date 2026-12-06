@@ -26,7 +26,10 @@ const nextConfig = {
 			|| url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
 			throw new Error("Invalid ticketing service URL.");
 		}
-		return [{ source: "/ticketing/:path*", destination: `${url.origin}/ticketing/:path*` }];
+		return [
+			{ source: "/ticketing", destination: `${url.origin}/ticketing` },
+			{ source: "/ticketing/:path*", destination: `${url.origin}/ticketing/:path*` },
+		];
 	},
 	turbopack: {
 		root: path.resolve(__dirname),

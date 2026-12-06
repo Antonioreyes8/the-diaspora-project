@@ -10,7 +10,7 @@ export function ticketingStorefrontUrl(): string | null {
 		}
 		return `${url.origin}${url.pathname === "/" ? "" : "/ticketing"}`;
 	}
-	if (process.env.NODE_ENV === "production") return "https://diaspora-ticketing.vercel.app";
+	if (process.env.NODE_ENV === "production") return "https://thediasporaproject.org/ticketing";
 
 	const serviceUrl = process.env.TICKETING_SERVICE_URL;
 	if (process.env.NODE_ENV === "development" && serviceUrl) {
