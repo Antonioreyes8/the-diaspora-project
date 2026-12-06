@@ -340,7 +340,7 @@ function OrderTickets({ order }: { order: Order }) {
 		`/api/admin/ticketing/orders/${orderId}/tickets`, "tickets", isTicket,
 	);
 	return (
-		<div className={styles.ticketDetails}>
+		<>
 			{items.map((ticket) => (
 				<div className={styles.ticketRow} key={ticket.id}>
 					<strong>Ticket {ticket.order_ticket_number ?? "—"}</strong>
@@ -359,7 +359,7 @@ function OrderTickets({ order }: { order: Order }) {
 			{loading && <p>Loading tickets…</p>}
 			{!loading && error && !loaded && <button className={styles.actionButton} onClick={() => void load(null)}>Retry</button>}
 			{!loading && nextCursor && <button className={styles.actionButton} onClick={() => void load(nextCursor)}>Load more tickets</button>}
-		</div>
+		</>
 	);
 }
 
@@ -426,7 +426,7 @@ function OrderRow({ order, events, missingDate, onUpdated }: {
 					&& <span>Sold-out notice: {order.sold_out_notification_status === "accepted"
 						? "accepted by provider" : order.sold_out_notification_status ?? "not recorded; review required"}</span>}
 			</summary>
-			{open && <>
+			{open && <div className={styles.ticketDetails}>
 				<OrderTickets order={order} />
 				{order.capacity_refund && order.refund_available && !refundVerified && <div>
 					<p>Find the refund in Stripe. A missing refund does not prove it cannot arrive later.</p>
@@ -450,7 +450,7 @@ function OrderRow({ order, events, missingDate, onUpdated }: {
 					</button>
 					{retryMessage && <p role="status">{retryMessage}</p>}
 				</>}
-			</>}
+			</div>}
 		</details>
 	);
 }
@@ -471,10 +471,14 @@ function HistoricalOrders() {
 				{dates && dateUnavailable(order.tickets.map((ticket) => ticket.project_id), dates.events)
 					&& <span>Event date unavailable · review required</span>}
 			</summary>
-			{order.tickets.map((ticket) => <p key={ticket.id}>
-				{ticket.first_name} {ticket.last_name} · {dates?.events.find((event) => event.id === ticket.project_id)?.title ?? `Event #${ticket.project_id}`} · {ticket.ticket_code} · {ticket.status}
-			</p>)}
-			{order.tickets.length === 0 && <p>No tickets recorded for this order.</p>}
+			<div className={styles.ticketDetails}>
+				<div className={styles.historicalTickets}>
+					{order.tickets.map((ticket) => <p key={ticket.id}>
+						{ticket.first_name} {ticket.last_name} · {dates?.events.find((event) => event.id === ticket.project_id)?.title ?? `Event #${ticket.project_id}`} · {ticket.ticket_code} · {ticket.status}
+					</p>)}
+					{order.tickets.length === 0 && <p>No tickets recorded for this order.</p>}
+				</div>
+			</div>
 		</details>)}
 		{loaded && visible.length === 0 && <p>No imported orders in the loaded records.</p>}
 		{dates?.error && <p className={styles.errorText} role="alert">{dates.error}</p>}

@@ -154,9 +154,11 @@
 	justify-self: start;
 }
 
-.ticketOrder > div:not(.ticketDetails) {
-	padding: 0 18px 12px;
-	overflow-wrap: anywhere;
+.historicalTickets {
+	display: grid;
+	gap: 6px;
+	padding-top: 16px;
+	border-top: 1px solid #555;
 }
 
 .inviteForm {
