@@ -5,11 +5,7 @@ const mocks = vi.hoisted(() => ({ requireSuperAdmin: vi.fn() }));
 vi.mock("@/lib/admin/guard", () => ({ requireSuperAdmin: mocks.requireSuperAdmin }));
 
 import { GET } from "@/app/api/admin/ticketing/orders/route";
-import { GET as GETCapacityQueue } from "@/app/api/admin/ticketing/capacity-refunds/route";
-import { GET as GETEmailQueue } from "@/app/api/admin/ticketing/email-attention/route";
 import { GET as GETHistoricalOrders } from "@/app/api/admin/ticketing/historical-orders/route";
-import { proxyTicketingList } from "@/lib/admin/ticketing";
-import { GET as GETRefundCandidates } from "@/app/api/admin/ticketing/orders/[orderId]/capacity-refund-candidates/route";
 
 const token = "test-only-token-with-at-least-32-characters";
 const fetchMock = vi.fn();
@@ -38,22 +34,22 @@ describe("admin ticketing orders proxy", () => {
 		const result = await GET(new Request("https://main.example/api/admin/ticketing/orders"));
 		expect(result.status).toBe(403);
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect((await GETCapacityQueue(new Request("https://main.example/api/admin/ticketing/capacity-refunds"))).status).toBe(403);
-		expect((await GETEmailQueue(new Request("https://main.example/api/admin/ticketing/email-attention"))).status).toBe(403);
+		expect((await GET(new Request("https://main.example/api/admin/ticketing/orders?attention=capacity"))).status).toBe(403);
+		expect((await GET(new Request("https://main.example/api/admin/ticketing/orders?attention=email"))).status).toBe(403);
 		expect((await GETHistoricalOrders(new Request("https://main.example/api/admin/ticketing/historical-orders"))).status).toBe(403);
 	});
 
 	it("requires the email attention filter to be confirmed", async () => {
-		const request = new Request("https://main.example/api/admin/ticketing/email-attention");
+		const request = new Request("https://main.example/api/admin/ticketing/orders?attention=email");
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null, filter: "email" }));
-		expect((await GETEmailQueue(request)).status).toBe(200);
+		expect((await GET(request)).status).toBe(200);
 		expect(fetchMock).toHaveBeenCalledWith(
 			new URL("https://ticketing.example/api/internal/admin/orders?attention=email"),
 			expect.objectContaining({ cache: "no-store" }),
 		);
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null }));
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		expect((await GETEmailQueue(request)).status).toBe(503);
+		expect((await GET(request)).status).toBe(503);
 		log.mockRestore();
 	});
 
@@ -66,9 +62,9 @@ describe("admin ticketing orders proxy", () => {
 	});
 
 	it("requires the capacity filter to be confirmed by the upstream service", async () => {
-		const request = new Request("https://main.example/api/admin/ticketing/capacity-refunds?cursor=abc");
+		const request = new Request("https://main.example/api/admin/ticketing/orders?attention=capacity&cursor=abc");
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null, filter: "capacity" }));
-		const result = await GETCapacityQueue(request);
+		const result = await GET(request);
 		expect(result.status).toBe(200);
 		expect(fetchMock).toHaveBeenCalledWith(
 			new URL("https://ticketing.example/api/internal/admin/orders?attention=capacity&cursor=abc"),
@@ -76,7 +72,7 @@ describe("admin ticketing orders proxy", () => {
 		);
 		fetchMock.mockResolvedValueOnce(Response.json({ orders: [], nextCursor: null }));
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		expect((await GETCapacityQueue(request)).status).toBe(503);
+		expect((await GET(request)).status).toBe(503);
 		log.mockRestore();
 	});
 
@@ -109,6 +105,12 @@ describe("admin ticketing orders proxy", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
+	it("rejects unknown order filters", async () => {
+		const result = await GET(new Request("https://main.example/api/admin/ticketing/orders?attention=invalid"));
+		expect(result.status).toBe(400);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it("reports upstream failures without exposing their response", async () => {
 		fetchMock.mockResolvedValue(Response.json({ secret: "not for the browser" }, { status: 500 }));
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -118,44 +120,4 @@ describe("admin ticketing orders proxy", () => {
 		log.mockRestore();
 	});
 
-	it("validates candidate IDs and does not expose unrelated upstream data", async () => {
-		const attemptId = "00000000-0000-4000-8000-000000000001";
-		const candidate = "00000000-0000-4000-8000-000000000002";
-		const request = new Request("https://main.example/api/admin/ticketing/candidates");
-		fetchMock.mockResolvedValueOnce(Response.json({
-			attemptId, candidates: [candidate], nextCursor: null, unrelated: "private",
-		}));
-		const result = await proxyTicketingList(request, "/api/internal/admin/example", "candidates");
-		expect(await result.json()).toEqual({ attemptId, candidates: [candidate], nextCursor: null });
-		fetchMock.mockResolvedValueOnce(Response.json({ attemptId: null, candidates: [candidate], nextCursor: null }));
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		expect((await proxyTicketingList(request, "/api/internal/admin/example", "candidates")).status).toBe(503);
-		log.mockRestore();
-	});
-
-	it("guards and validates the Stripe refund candidate search and its pagination", async () => {
-		const orderId = "00000000-0000-4000-8000-000000000001";
-		const refundId = "00000000-0000-4000-8000-000000000002";
-		const context = { params: Promise.resolve({ orderId }) };
-		const request = new Request("https://main.example/api/candidates?cursor=re_previous");
-		mocks.requireSuperAdmin.mockResolvedValueOnce({ authorized: false, response: new Response(null, { status: 403 }) });
-		expect((await GETRefundCandidates(request, context)).status).toBe(403);
-		expect(fetchMock).not.toHaveBeenCalled();
-		expect((await GETRefundCandidates(request, { params: Promise.resolve({ orderId: "invalid" }) })).status).toBe(400);
-		expect((await GETRefundCandidates(new Request("https://main.example/?cursor=bad"), context)).status).toBe(400);
-		expect(fetchMock).not.toHaveBeenCalled();
-		fetchMock.mockResolvedValueOnce(Response.json({ refundId, candidates: ["re_one"], nextCursor: "re_next", secret: "hidden" }));
-		const result = await GETRefundCandidates(request, context);
-		expect(fetchMock).toHaveBeenCalledWith(
-			new URL(`https://ticketing.example/api/internal/admin/orders/${orderId}/capacity-refund-candidates?cursor=re_previous`),
-			expect.objectContaining({ cache: "no-store" }),
-		);
-		expect(await result.json()).toEqual({ refundId, candidates: ["re_one"], nextCursor: "re_next" });
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		fetchMock.mockResolvedValueOnce(Response.json({ refundId: null, candidates: ["re_one"], nextCursor: null }));
-		expect((await GETRefundCandidates(request, context)).status).toBe(503);
-		fetchMock.mockResolvedValueOnce(Response.json({ refundId, candidates: ["not-a-refund"], nextCursor: null }));
-		expect((await GETRefundCandidates(request, context)).status).toBe(503);
-		log.mockRestore();
-	});
 });

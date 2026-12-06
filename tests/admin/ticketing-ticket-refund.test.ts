@@ -4,7 +4,6 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ requireSuperAdmin: vi.fn() }));
 vi.mock("@/lib/admin/guard", () => ({ requireSuperAdmin: mocks.requireSuperAdmin }));
 import { POST } from "@/app/api/admin/ticketing/orders/[orderId]/tickets/[ticketId]/refund/route";
-import { GET as GETCandidates } from "@/app/api/admin/ticketing/orders/[orderId]/tickets/[ticketId]/refunds/[refundId]/candidates/route";
 import { POST as POSTReconcile } from "@/app/api/admin/ticketing/orders/[orderId]/tickets/[ticketId]/refunds/[refundId]/reconciliation/route";
 
 const orderId = "00000000-0000-4000-8000-000000000001";
@@ -47,16 +46,14 @@ describe("admin ticket refund proxy", () => {
 		expect(JSON.parse(options.body)).toEqual({ refundId, actorId, amount: 1250 });
 	});
 
-	it("protects candidate search and uses the authenticated actor for reconciliation", async () => {
+	it("protects reconciliation and uses the authenticated actor", async () => {
 		const recoveryContext = { params: Promise.resolve({ orderId, ticketId, refundId }) };
 		mocks.requireSuperAdmin.mockResolvedValueOnce({ authorized: false, response: new Response(null, { status: 403 }) });
-		expect((await GETCandidates(new Request("https://main.example/search"), recoveryContext)).status).toBe(403);
-		fetchMock.mockResolvedValueOnce(Response.json({ refundId, candidates: ["re_one"], nextCursor: null }));
-		expect((await GETCandidates(new Request("https://main.example/search"), recoveryContext)).status).toBe(200);
+		expect((await POSTReconcile(request("https://main.example", { stripeRefundId: "re_one" }), recoveryContext)).status).toBe(403);
 		expect((await POSTReconcile(request("https://attacker.example", { stripeRefundId: "re_one" }), recoveryContext)).status).toBe(403);
 		const result = await POSTReconcile(request("https://main.example", { stripeRefundId: "re_one", actorId: "forged" }), recoveryContext);
 		expect(result.status).toBe(200);
-		const [, options] = fetchMock.mock.calls[1];
+		const [, options] = fetchMock.mock.calls[0];
 		expect(JSON.parse(options.body)).toEqual({ stripeRefundId: "re_one", actorId });
 	});
 });

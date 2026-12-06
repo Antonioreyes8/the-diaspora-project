@@ -78,6 +78,11 @@ function isCapacityOrder(value: unknown): value is Order {
 		&& value.amount_total > 0 && value.capacity_refund !== undefined;
 }
 
+function isEmailAttentionOrder(value: unknown): value is Order {
+	return isOrder(value) && value.status === "fulfilled"
+		&& ["pending", "failed", "unknown"].includes(value.ticket_email_status);
+}
+
 function isHistoricalOrder(value: unknown): value is HistoricalOrder {
 	return isObject(value) && isOrder({ ...value, ticket_email_status: "historical" })
 		&& Array.isArray(value.tickets) && value.tickets.every((ticket: unknown) =>
@@ -95,7 +100,7 @@ async function fetchPage<T>(
 	cursor: string | null,
 	signal: AbortSignal,
 ) {
-	const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+	const query = cursor ? `${url.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
 	const result = await fetch(`${url}${query}`, { cache: "no-store", signal });
 	const data: unknown = await result.json();
 	if (!result.ok) {
@@ -166,68 +171,55 @@ function usePagedRecords<T>(url: string, key: "orders" | "tickets", isRecord: (v
 	return { items, nextCursor, loading, loaded, error, load };
 }
 
-function TicketRefundCandidates({ orderId, ticketId, refundId }: { orderId: string; ticketId: string; refundId: string }) {
-	const [candidates, setCandidates] = useState<string[]>([]);
-	const [cursor, setCursor] = useState<string | null>(null);
-	const [loaded, setLoaded] = useState(false);
+function VerifyProviderRecord({ path, field, label, pattern, onVerified }: {
+	path: string;
+	field: "stripeRefundId" | "emailId";
+	label: string;
+	pattern: RegExp;
+	onVerified?: () => void;
+}) {
+	const [value, setValue] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
-	const path = `/api/admin/ticketing/orders/${orderId}/tickets/${ticketId}/refunds/${refundId}`;
 
-	async function search(next: string | null) {
-		setBusy(true);
-		setMessage("");
-		try {
-			const query = next ? `?cursor=${encodeURIComponent(next)}` : "";
-			const response = await fetch(`${path}/candidates${query}`, { cache: "no-store" });
-			const data: unknown = await response.json();
-			if (!response.ok || !isObject(data) || data.refundId !== refundId
-				|| !Array.isArray(data.candidates) || !data.candidates.every((id: unknown) => typeof id === "string" && /^re_[A-Za-z0-9_]+$/.test(id))
-				|| (data.nextCursor !== null && (typeof data.nextCursor !== "string" || !/^re_[A-Za-z0-9_]+$/.test(data.nextCursor)))) {
-				throw new Error("Could not search refund candidates.");
-			}
-			const page: string[] = data.candidates;
-			setCandidates((previous) => next ? [...previous, ...page] : page);
-			setCursor(data.nextCursor);
-			setLoaded(true);
-		} catch {
-			setMessage("Could not search refund candidates.");
-		} finally {
-			setBusy(false);
+	async function verify() {
+		const id = value.trim();
+		if (!pattern.test(id)) {
+			setMessage(`Enter a valid ${label}.`);
+			return;
 		}
-	}
-
-	async function verify(stripeRefundId: string) {
 		setBusy(true);
 		setMessage("");
 		try {
-			const response = await fetch(`${path}/reconciliation`, {
+			const response = await fetch(path, {
 				method: "POST", headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ stripeRefundId }), cache: "no-store",
+				body: JSON.stringify({ [field]: id }), cache: "no-store",
 			});
 			const data: unknown = await response.json();
 			if (!response.ok || !isObject(data) || (data.result !== "updated" && data.result !== "already_current")) {
-				throw new Error("Could not verify refund.");
+				throw new Error("Could not verify the outcome.");
 			}
-			setLoaded(false);
-			setMessage("Refund outcome recorded. Refresh to see the current status.");
+			setMessage("Outcome verified and recorded. Refresh to see the current status.");
+			onVerified?.();
 		} catch {
-			setMessage("Refund outcome could not be verified. Refresh and review before trying again.");
+			setMessage("Outcome could not be verified. Refresh and review before trying again.");
 		} finally {
 			setBusy(false);
 		}
 	}
 
 	return <div>
-		<p>Search Stripe for this request. A missing match does not prove a refund was never sent or cannot arrive later.</p>
-		<button className={styles.actionButton} disabled={busy} onClick={() => void search(null)}>Find ticket refund candidates</button>
-		{loaded && candidates.length === 0 && <p>No candidates found in the pages searched.</p>}
-		{loaded && candidates.map((id) => <div key={id}>
-			<p>Candidate Stripe refund ID: {id}</p>
-			<button className={styles.actionButton} disabled={busy} onClick={() => void verify(id)}>Verify ticket refund</button>
-		</div>)}
-		{loaded && cursor && <button className={styles.actionButton} disabled={busy} onClick={() => void search(cursor)}>Search more ticket refunds</button>}
+		<label>{label} <input value={value} onChange={(event) => setValue(event.target.value)} disabled={busy} /></label>
+		<button className={styles.actionButton} disabled={busy} onClick={() => void verify()}>Verify {label}</button>
 		{message && <p role="status">{message}</p>}
+	</div>;
+}
+
+function TicketRefundVerification({ orderId, ticketId, refundId }: { orderId: string; ticketId: string; refundId: string }) {
+	return <div>
+		<p>Find the refund in Stripe and enter its ID. A missing refund does not prove it cannot arrive later.</p>
+		<VerifyProviderRecord path={`/api/admin/ticketing/orders/${orderId}/tickets/${ticketId}/refunds/${refundId}/reconciliation`}
+			field="stripeRefundId" label="Stripe refund ID" pattern={/^re_[A-Za-z0-9_]+$/} />
 	</div>;
 }
 
@@ -270,7 +262,7 @@ function TicketRefund({ orderId, ticket }: { orderId: string; ticket: Ticket }) 
 			{refund.status === "reserved" && <button className={styles.actionButton} disabled={busy || refundId !== null}
 				onClick={() => void submit(refund)}>Continue reserved refund</button>}
 			{refund.status === "reserved" && <p>Only the admin who created this reservation can continue it.</p>}
-			{refund.status !== "reserved" && <TicketRefundCandidates orderId={orderId} ticketId={ticket.id} refundId={refund.id} />}
+			{refund.status !== "reserved" && <TicketRefundVerification orderId={orderId} ticketId={ticket.id} refundId={refund.id} />}
 		</div>)}
 		{!ticket.refunds?.length && <details>
 			<summary>Refund this ticket (test mode)</summary>
@@ -312,187 +304,6 @@ function OrderTickets({ order }: { order: Order }) {
 	);
 }
 
-function EmailCandidates({ orderId, onVerified }: { orderId: string; onVerified: () => void }) {
-	const [attemptId, setAttemptId] = useState<string | null>(null);
-	const [candidates, setCandidates] = useState<string[]>([]);
-	const [nextCursor, setNextCursor] = useState<string | null>(null);
-	const [loaded, setLoaded] = useState(false);
-	const [busy, setBusy] = useState<"search" | "verify" | null>(null);
-	const [error, setError] = useState("");
-
-	async function load(cursor: string | null) {
-		setBusy("search");
-		setError("");
-		if (!cursor) {
-			setLoaded(false);
-			setAttemptId(null);
-			setCandidates([]);
-			setNextCursor(null);
-		}
-		try {
-			const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-			const result = await fetch(`/api/admin/ticketing/orders/${orderId}/email-candidates${query}`, { cache: "no-store" });
-			const data: unknown = await result.json();
-			if (!result.ok) throw new Error(isObject(data) && typeof data.error === "string" ? data.error : "Could not search emails");
-			if (!isObject(data) || (data.attemptId !== null && (typeof data.attemptId !== "string" || !uuidPattern.test(data.attemptId)))
-				|| !Array.isArray(data.candidates) || !data.candidates.every((id: unknown) => typeof id === "string" && uuidPattern.test(id))
-				|| (data.nextCursor !== null && (typeof data.nextCursor !== "string" || !uuidPattern.test(data.nextCursor)))) {
-				throw new Error("Received invalid email candidates");
-			}
-			if (cursor && data.attemptId !== attemptId) throw new Error("The email attempt changed; start a new search");
-			const pageCandidates: string[] = data.candidates;
-			setAttemptId(data.attemptId);
-			setCandidates((previous) => cursor ? [...previous, ...pageCandidates] : pageCandidates);
-			setNextCursor(data.nextCursor);
-			setLoaded(true);
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Could not search emails");
-		} finally {
-			setBusy(null);
-		}
-	}
-
-	async function verify(emailId: string) {
-		if (!attemptId) {
-			setError("No unresolved email attempt is selected.");
-			return;
-		}
-		setBusy("verify");
-		setError("");
-		try {
-			let response: Response;
-			try {
-				response = await fetch(`/api/admin/ticketing/orders/${orderId}/email-reconciliation`, {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ attemptId, emailId }),
-					cache: "no-store",
-				});
-			} catch (cause) {
-				throw new Error("Could not verify or record the outcome. Refresh and check before trying again.", { cause });
-			}
-			let data: unknown;
-			try {
-				data = await response.json();
-			} catch (cause) {
-				throw new Error("Could not verify or record the outcome. Refresh and check before trying again.", { cause });
-			}
-			if (!response.ok) throw new Error(isObject(data) && typeof data.error === "string" ? data.error : "Could not verify email");
-			if (!isObject(data) || (data.result !== "updated" && data.result !== "already_current")) {
-				throw new Error("Could not verify or record the outcome. Refresh and check before trying again.");
-			}
-			onVerified();
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Could not verify email");
-		} finally {
-			setBusy(null);
-		}
-	}
-
-	return <div className={styles.ticketDetails}>
-		<p>Search Resend for emails to this buyer. Matches are only candidates, not proof of acceptance; verification is still required. No email will be sent.</p>
-		<button className={styles.actionButton} disabled={busy !== null} onClick={() => void load(null)}>Find email candidates</button>
-		{busy === "search" && <p>Searching emails…</p>}
-		{busy === "verify" && <p>Verifying email acceptance…</p>}
-		{error && <p className={styles.errorText} role="alert">{error}</p>}
-		{loaded && !attemptId && <p>No unresolved email attempt found.</p>}
-		{loaded && attemptId && <>
-			<p>Unresolved attempt: {attemptId}</p>
-			{candidates.length === 0 && <p>No candidates found in the pages searched. This does not prove an email was not sent.</p>}
-			{candidates.map((id) => <div key={id}>
-				<p>Candidate email ID: {id}</p>
-				<button className={styles.actionButton} disabled={busy !== null} onClick={() => void verify(id)}>Verify acceptance</button>
-			</div>)}
-			{nextCursor && <button className={styles.actionButton} disabled={busy !== null} onClick={() => void load(nextCursor)}>Search more emails</button>}
-		</>}
-	</div>;
-}
-
-function CapacityRefundCandidates({ orderId, onVerified }: { orderId: string; onVerified: () => void }) {
-	const [refundId, setRefundId] = useState<string | null>(null);
-	const [candidates, setCandidates] = useState<string[]>([]);
-	const [nextCursor, setNextCursor] = useState<string | null>(null);
-	const [loaded, setLoaded] = useState(false);
-	const [busy, setBusy] = useState<"search" | "verify" | null>(null);
-	const [error, setError] = useState("");
-
-	async function search(cursor: string | null) {
-		setBusy("search");
-		setError("");
-		if (!cursor) {
-			setLoaded(false);
-			setRefundId(null);
-			setCandidates([]);
-			setNextCursor(null);
-		}
-		try {
-			const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-			const response = await fetch(`/api/admin/ticketing/orders/${orderId}/capacity-refund-candidates${query}`, { cache: "no-store" });
-			const data: unknown = await response.json();
-			if (!response.ok) throw new Error(isObject(data) && typeof data.error === "string" ? data.error : "Could not search refunds");
-			if (!isObject(data) || (data.refundId !== null && (typeof data.refundId !== "string" || !uuidPattern.test(data.refundId)))
-				|| !Array.isArray(data.candidates)
-				|| !data.candidates.every((id: unknown) => typeof id === "string" && /^re_[A-Za-z0-9_]+$/.test(id))
-				|| (data.nextCursor !== null && (typeof data.nextCursor !== "string" || !/^re_[A-Za-z0-9_]+$/.test(data.nextCursor)))
-				|| (data.refundId === null && (data.candidates.length !== 0 || data.nextCursor !== null))) {
-				throw new Error("Received invalid refund candidates");
-			}
-			if (cursor && data.refundId !== refundId) throw new Error("The refund reservation changed; start a new search");
-			const pageCandidates: string[] = data.candidates;
-			setRefundId(data.refundId);
-			setCandidates((previous) => cursor ? [...previous, ...pageCandidates] : pageCandidates);
-			setNextCursor(data.nextCursor);
-			setLoaded(true);
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Could not search refunds");
-		} finally {
-			setBusy(null);
-		}
-	}
-
-	async function verify(stripeRefundId: string) {
-		if (!refundId) {
-			setError("No refund reservation is selected.");
-			return;
-		}
-		setBusy("verify");
-		setError("");
-		try {
-			const response = await fetch(`/api/admin/ticketing/orders/${orderId}/capacity-refund-reconciliation`, {
-				method: "POST", headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ refundId, stripeRefundId }), cache: "no-store",
-			});
-			const data: unknown = await response.json();
-			if (!response.ok || !isObject(data) || (data.result !== "updated" && data.result !== "already_current")) {
-				throw new Error("Could not verify or record the refund. Refresh and check before trying again.");
-			}
-			onVerified();
-		} catch {
-			setError("Could not verify or record the refund. Refresh and check before trying again.");
-		} finally {
-			setBusy(null);
-		}
-	}
-
-	return <div className={styles.ticketDetails}>
-		<p>Search Stripe test mode for possible refunds. A match still needs verification; no match does not prove a refund was never sent or that a delayed request cannot arrive. Verification records the Stripe outcome but does not create a refund.</p>
-		<button className={styles.actionButton} disabled={busy !== null} onClick={() => void search(null)}>Find refund candidates</button>
-		{busy === "search" && <p>Searching refunds…</p>}
-		{busy === "verify" && <p>Verifying refund…</p>}
-		{error && <p className={styles.errorText} role="alert">{error}</p>}
-		{loaded && !refundId && <p>No capacity refund reservation found.</p>}
-		{loaded && refundId && <>
-			<p>Refund reservation: {refundId}</p>
-			{candidates.length === 0 && <p>No candidates found in the pages searched.</p>}
-			{candidates.map((id) => <div key={id}>
-				<p>Candidate Stripe refund ID: {id}</p>
-				<button className={styles.actionButton} disabled={busy !== null} onClick={() => void verify(id)}>Verify refund outcome</button>
-			</div>)}
-			{nextCursor && <button className={styles.actionButton} disabled={busy !== null} onClick={() => void search(nextCursor)}>Search more refunds</button>}
-		</>}
-	</div>;
-}
-
 function OrderRow({ order }: { order: Order }) {
 	const [open, setOpen] = useState(false);
 	const [verified, setVerified] = useState(false);
@@ -500,9 +311,6 @@ function OrderRow({ order }: { order: Order }) {
 	const [retryBusy, setRetryBusy] = useState(false);
 	const [retryMessage, setRetryMessage] = useState("");
 	const [retryAttempted, setRetryAttempted] = useState(false);
-	const [noticeBusy, setNoticeBusy] = useState(false);
-	const [noticeAttempted, setNoticeAttempted] = useState(false);
-	const [noticeMessage, setNoticeMessage] = useState("");
 	async function retryEmail() {
 		if (retryBusy || retryAttempted) return;
 		setRetryBusy(true);
@@ -525,30 +333,6 @@ function OrderRow({ order }: { order: Order }) {
 			setRetryMessage("Email retry could not be confirmed. Refresh the order and review its status before trying again.");
 		} finally {
 			setRetryBusy(false);
-		}
-	}
-	async function retryNotice() {
-		if (noticeBusy || noticeAttempted) return;
-		setNoticeBusy(true);
-		setNoticeAttempted(true);
-		try {
-			const response = await fetch(`/api/admin/ticketing/orders/${order.id}/sold-out-notification-retry`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ attemptId: crypto.randomUUID() }),
-				cache: "no-store",
-			});
-			const result: unknown = await response.json();
-			if (!response.ok || !isObject(result) || (result.result !== "accepted" && result.result !== "already_exists")) {
-				throw new Error("Notification retry could not be confirmed.");
-			}
-			setNoticeMessage(result.result === "accepted"
-				? "Notice accepted by the provider. Refresh to see the current status; delivery is not confirmed."
-				: "This attempt already exists. Refresh and review the current status.");
-		} catch {
-			setNoticeMessage("Notification retry could not be confirmed. Refresh and review its status before trying again.");
-		} finally {
-			setNoticeBusy(false);
 		}
 	}
 	const amount = new Intl.NumberFormat("en-US", { style: "currency", currency: order.currency }).format(order.amount_total / 100);
@@ -579,18 +363,22 @@ function OrderRow({ order }: { order: Order }) {
 			</summary>
 			{open && <>
 				<OrderTickets order={order} />
-				{order.capacity_refund && !refundVerified && <CapacityRefundCandidates orderId={order.id} onVerified={() => setRefundVerified(true)} />}
+				{order.capacity_refund && !refundVerified && <div>
+					<p>Find the refund in Stripe. A missing refund does not prove it cannot arrive later.</p>
+					<VerifyProviderRecord path={`/api/admin/ticketing/orders/${order.id}/capacity-refund-reconciliation`}
+						field="stripeRefundId" label="Stripe refund ID" pattern={/^re_[A-Za-z0-9_]+$/}
+						onVerified={() => setRefundVerified(true)} />
+				</div>}
 				{refundVerified && <p role="status">Refund outcome verified and recorded. Refresh to see the current status.</p>}
 				{verified && <p role="status">Email acceptance verified. Refresh to see the current order status; delivery is not confirmed.</p>}
-				{order.sold_out_notification_status === "failed" && <>
-					<p>A notice is retried only when its previous attempt is confirmed failed.</p>
-					<button className={styles.actionButton} disabled={noticeBusy || noticeAttempted} onClick={() => void retryNotice()}>
-						{noticeBusy ? "Retrying notice…" : "Retry failed sold-out notice"}
-					</button>
-					{noticeMessage && <p role="status">{noticeMessage}</p>}
-				</>}
+				{order.sold_out_notification_status === "failed" &&
+					<p>Contact the buyer manually about this sold-out order.</p>}
 				{!verified && (order.ticket_email_status === "pending" || order.ticket_email_status === "unknown")
-					&& <EmailCandidates orderId={order.id} onVerified={() => setVerified(true)} />}
+					&& <div>
+						<p>Find the email in Resend. A missing email does not prove it was not sent.</p>
+						<VerifyProviderRecord path={`/api/admin/ticketing/orders/${order.id}/email-reconciliation`}
+							field="emailId" label="Resend email ID" pattern={uuidPattern} onVerified={() => setVerified(true)} />
+					</div>}
 				{order.status === "fulfilled" && order.ticket_email_status === "failed" && <>
 					<p>A retry sends another email only if the previous attempt is confirmed failed.</p>
 					<button className={styles.actionButton} disabled={retryBusy || retryAttempted} onClick={() => void retryEmail()}>
@@ -601,36 +389,6 @@ function OrderRow({ order }: { order: Order }) {
 			</>}
 		</details>
 	);
-}
-
-function CapacityRefundQueue() {
-	const { items, nextCursor, loading, loaded, error, load } = usePagedRecords(
-		"/api/admin/ticketing/capacity-refunds", "orders", isCapacityOrder,
-	);
-	return <div className={styles.ticketDetails}>
-		<p>Paid sold-out orders remain here until their full refund succeeds. No refund is created from this list.</p>
-		{items.map((order) => <OrderRow key={order.id} order={order} />)}
-		{loaded && items.length === 0 && <p>No paid sold-out orders awaiting refund.</p>}
-		{error && <p className={styles.errorText} role="alert">{error}</p>}
-		{loading && <p>Loading sold-out orders…</p>}
-		{!loading && error && !loaded && <button className={styles.actionButton} onClick={() => void load(null)}>Retry</button>}
-		{!loading && nextCursor && <button className={styles.actionButton} onClick={() => void load(nextCursor)}>Load more sold-out orders</button>}
-	</div>;
-}
-
-function EmailAttentionQueue() {
-	const { items, nextCursor, loading, loaded, error, load } = usePagedRecords(
-		"/api/admin/ticketing/email-attention", "orders", isOrder,
-	);
-	return <div className={styles.ticketDetails}>
-		<p>Fulfilled orders with pending, failed, or unknown ticket email outcomes. Pending emails may still be processing.</p>
-		{items.map((order) => <OrderRow key={order.id} order={order} />)}
-		{loaded && items.length === 0 && <p>No ticket emails need review.</p>}
-		{error && <p className={styles.errorText} role="alert">{error}</p>}
-		{loading && <p>Loading ticket emails…</p>}
-		{!loading && error && !loaded && <button className={styles.actionButton} onClick={() => void load(null)}>Retry</button>}
-		{!loading && nextCursor && <button className={styles.actionButton} onClick={() => void load(nextCursor)}>Load more ticket emails</button>}
-	</div>;
 }
 
 function HistoricalOrders() {
@@ -658,34 +416,44 @@ function HistoricalOrders() {
 	</div>;
 }
 
-export default function TicketOrders() {
-	const [queueOpen, setQueueOpen] = useState(false);
-	const [emailQueueOpen, setEmailQueueOpen] = useState(false);
-	const [historyOpen, setHistoryOpen] = useState(false);
+function CurrentOrders({ filter }: { filter: "all" | "capacity" | "email" }) {
+	const url = `/api/admin/ticketing/orders${filter === "all" ? "" : `?attention=${filter}`}`;
 	const { items, nextCursor, loading, loaded, error, load } = usePagedRecords(
-		"/api/admin/ticketing/orders", "orders", isOrder,
+		url, "orders", filter === "capacity" ? isCapacityOrder : filter === "email" ? isEmailAttentionOrder : isOrder,
 	);
+	return <>
+		{filter === "capacity" && <p>Paid sold-out orders remain here until their full refund succeeds. No refund is created from this list.</p>}
+		{filter === "email" && <p>Pending emails may still be processing.</p>}
+		{items.map((order) => <OrderRow key={order.id} order={order} />)}
+		{loaded && items.length === 0 && <p>No ticketing orders found.</p>}
+		{error && <p className={styles.errorText} role="alert">{error}</p>}
+		{loading && <p>Loading orders…</p>}
+		{!loading && error && !loaded && <button className={styles.actionButton} onClick={() => void load(null)}>Retry</button>}
+		{!loading && nextCursor && <button className={styles.actionButton} onClick={() => void load(nextCursor)}>Load more orders</button>}
+	</>;
+}
+
+export default function TicketOrders() {
+	const [filter, setFilter] = useState<"all" | "capacity" | "email">("all");
+	const [historyOpen, setHistoryOpen] = useState(false);
 	return (
 		<section aria-label="Ticketing orders">
 			<p>New ticketing orders are shown here. Refund actions use Stripe test mode only.</p>
-			<details className={styles.ticketOrder} onToggle={(event) => setQueueOpen(event.currentTarget.open)}>
-				<summary>Paid sold-out orders awaiting refund</summary>
-				{queueOpen && <CapacityRefundQueue />}
-			</details>
-			<details className={styles.ticketOrder} onToggle={(event) => setEmailQueueOpen(event.currentTarget.open)}>
-				<summary>Ticket emails needing review</summary>
-				{emailQueueOpen && <EmailAttentionQueue />}
-			</details>
 			<details className={styles.ticketOrder} onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
 				<summary>Historical orders</summary>
 				{historyOpen && <HistoricalOrders />}
 			</details>
-			{items.map((order) => <OrderRow key={order.id} order={order} />)}
-			{loaded && items.length === 0 && <p>No ticketing orders found.</p>}
-			{error && <p className={styles.errorText} role="alert">{error}</p>}
-			{loading && <p>Loading orders…</p>}
-			{!loading && error && !loaded && <button className={styles.actionButton} onClick={() => void load(null)}>Retry</button>}
-			{!loading && nextCursor && <button className={styles.actionButton} onClick={() => void load(nextCursor)}>Load more orders</button>}
+			<label>Show orders{" "}
+				<select value={filter} onChange={(event) => {
+					const value = event.target.value;
+					if (value === "all" || value === "capacity" || value === "email") setFilter(value);
+				}}>
+					<option value="all">All orders</option>
+					<option value="capacity">Paid sold-out orders awaiting refund</option>
+					<option value="email">Ticket emails needing review</option>
+				</select>
+			</label>
+			<CurrentOrders key={filter} filter={filter} />
 		</section>
 	);
 }

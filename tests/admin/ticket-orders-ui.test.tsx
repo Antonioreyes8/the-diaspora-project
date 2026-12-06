@@ -10,16 +10,38 @@ afterEach(() => {
 });
 
 describe("ticket orders view", () => {
-	it("loads the email review queue when opened", async () => {
+	it("filters orders needing email review", async () => {
 		const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ orders: [], nextCursor: null }) }));
 		vi.stubGlobal("fetch", fetchMock);
 		render(<TicketOrders />);
-		fireEvent.click(screen.getByText("Ticket emails needing review"));
-		expect(await screen.findByText("No ticket emails need review.")).toBeTruthy();
+		fireEvent.change(screen.getByLabelText("Show orders"), { target: { value: "email" } });
+		expect(await screen.findByText("No ticketing orders found.")).toBeTruthy();
+		expect(screen.getByText("Pending emails may still be processing.")).toBeTruthy();
 		expect(fetchMock).toHaveBeenCalledWith(
-			"/api/admin/ticketing/email-attention",
+			"/api/admin/ticketing/orders?attention=email",
 			expect.objectContaining({ cache: "no-store" }),
 		);
+	});
+
+	it("does not display an old filter's response after switching", async () => {
+		let resolveEmail!: (value: { ok: boolean; json: () => Promise<object> }) => void;
+		const emailResponse = new Promise<{ ok: boolean; json: () => Promise<object> }>((resolve) => {
+			resolveEmail = resolve;
+		});
+		const fetchMock = vi.fn((url: string) => url.includes("attention=email")
+			? emailResponse
+			: Promise.resolve({ ok: true, json: async () => ({ orders: [], nextCursor: null }) }));
+		vi.stubGlobal("fetch", fetchMock);
+		render(<TicketOrders />);
+		fireEvent.change(screen.getByLabelText("Show orders"), { target: { value: "email" } });
+		fireEvent.change(screen.getByLabelText("Show orders"), { target: { value: "all" } });
+		resolveEmail({ ok: true, json: async () => ({ orders: [{
+			id: "00000000-0000-4000-8000-000000000001", created_at: "2026-12-05T06:00:00Z",
+			user_email: "old-filter@example.invalid", quantity: 1, amount_total: 2500,
+			currency: "usd", status: "fulfilled", ticket_email_status: "unknown",
+		}], nextCursor: null }) });
+		expect(await screen.findByText("No ticketing orders found.")).toBeTruthy();
+		expect(screen.queryByText("old-filter@example.invalid")).toBeNull();
 	});
 
 	it("shows imported historical orders as view-only", async () => {
@@ -44,28 +66,22 @@ describe("ticket orders view", () => {
 		expect(screen.queryByText("Refund this ticket (test mode)")).toBeNull();
 	});
 
-	it("retries a confirmed failed sold-out notice only once", async () => {
+	it("shows when a failed sold-out notice needs manual follow-up", async () => {
 		const orderId = "00000000-0000-4000-8000-000000000001";
-		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+		const fetchMock = vi.fn(async (url: string) => {
 			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
 				orders: [{ id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
 					quantity: 1, amount_total: 2500, currency: "usd", status: "capacity_exceeded",
 					ticket_email_status: "not_sent", sold_out_notification_status: "failed" }],
 				nextCursor: null,
 			}) };
-			if (url.endsWith("/sold-out-notification-retry") && options?.method === "POST") {
-				return { ok: true, json: async () => ({ result: "accepted" }) };
-			}
 			return { ok: true, json: async () => ({ tickets: [], nextCursor: null }) };
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		render(<TicketOrders />);
 		fireEvent.click(await screen.findByText("buyer@example.invalid"));
-		const button = await screen.findByRole("button", { name: "Retry failed sold-out notice" });
-		fireEvent.click(button);
-		expect(await screen.findByRole("status")).toHaveTextContent("delivery is not confirmed");
-		expect(button).toBeDisabled();
-		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/sold-out-notification-retry"))).toHaveLength(1);
+		expect(await screen.findByText("Contact the buyer manually about this sold-out order.")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Retry failed sold-out notice" })).toBeNull();
 	});
 
 	it("submits a test ticket refund in cents and prevents duplicate submission", async () => {
@@ -123,7 +139,7 @@ describe("ticket orders view", () => {
 		expect(screen.queryByText("Refund this ticket (test mode)")).toBeNull();
 	});
 
-	it("searches and verifies an unresolved ticket refund without resubmitting it", async () => {
+	it("verifies an unresolved ticket refund without resubmitting it", async () => {
 		const orderId = "00000000-0000-4000-8000-000000000001";
 		const ticketId = "00000000-0000-4000-8000-000000000002";
 		const refundId = "00000000-0000-4000-8000-000000000003";
@@ -133,7 +149,6 @@ describe("ticket orders view", () => {
 					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "accepted" }],
 				nextCursor: null,
 			}) };
-			if (url.endsWith("/candidates")) return { ok: true, json: async () => ({ refundId, candidates: ["re_one"], nextCursor: null }) };
 			if (url.endsWith("/reconciliation") && options?.method === "POST") return { ok: true, json: async () => ({ result: "updated" }) };
 			return { ok: true, json: async () => ({ tickets: [{
 				id: ticketId, order_ticket_number: 1, project_id: 3, event_title: "Event",
@@ -144,10 +159,11 @@ describe("ticket orders view", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		render(<TicketOrders />);
 		fireEvent.click(await screen.findByText("buyer@example.invalid"));
-		fireEvent.click(await screen.findByRole("button", { name: "Find ticket refund candidates" }));
-		expect(await screen.findByText("Candidate Stripe refund ID: re_one")).toBeTruthy();
-		fireEvent.click(screen.getByRole("button", { name: "Verify ticket refund" }));
-		expect(await screen.findByRole("status")).toHaveTextContent("Refund outcome recorded");
+		fireEvent.change(await screen.findByLabelText("Stripe refund ID"), { target: { value: "re_one" } });
+		fireEvent.click(screen.getByRole("button", { name: "Verify Stripe refund ID" }));
+		expect(await screen.findByRole("status")).toHaveTextContent("Outcome verified and recorded");
+		const verification = fetchMock.mock.calls.find(([url]) => url.endsWith("/reconciliation"));
+		expect(JSON.parse(String(verification?.[1]?.body))).toEqual({ stripeRefundId: "re_one" });
 		expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/refund"))).toBe(false);
 	});
 	it("allows one retry for failed emails and requires review after an ambiguous response", async () => {
@@ -243,12 +259,12 @@ describe("ticket orders view", () => {
 		expect(screen.queryByRole("button", { name: /refund/i })).toBeNull();
 	});
 
-	it("loads the paginated sold-out queue separately from recent orders", async () => {
+	it("paginates the sold-out order filter", async () => {
 		const fetchMock = vi.fn(async (url: string) => {
 			if (url === "/api/admin/ticketing/orders") return {
 				ok: true, json: async () => ({ orders: [], nextCursor: null }),
 			};
-			const second = url.includes("?cursor=");
+			const second = url.includes("&cursor=");
 			return { ok: true, json: async () => ({
 				orders: [{
 					id: second ? "00000000-0000-0000-0000-000000000002" : "00000000-0000-0000-0000-000000000001",
@@ -263,18 +279,17 @@ describe("ticket orders view", () => {
 		render(<TicketOrders />);
 		await screen.findByText("No ticketing orders found.");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		fireEvent.click(screen.getByText("Paid sold-out orders awaiting refund"));
+		fireEvent.change(screen.getByLabelText("Show orders"), { target: { value: "capacity" } });
 		expect(await screen.findByText("buyer@example.invalid")).toBeTruthy();
-		fireEvent.click(screen.getByRole("button", { name: "Load more sold-out orders" }));
+		fireEvent.click(screen.getByRole("button", { name: "Load more orders" }));
 		expect(await screen.findByText("older@example.invalid")).toBeTruthy();
 		expect(fetchMock).toHaveBeenCalledWith(
-			"/api/admin/ticketing/capacity-refunds?cursor=next-page", expect.objectContaining({ cache: "no-store" }),
+			"/api/admin/ticketing/orders?attention=capacity&cursor=next-page", expect.objectContaining({ cache: "no-store" }),
 		);
 	});
 
-	it("searches possible emails without implying a match proves acceptance", async () => {
+	it("verifies an email found in Resend without sending it again", async () => {
 		const orderId = "00000000-0000-4000-8000-000000000001";
-		const attemptId = "00000000-0000-4000-8000-000000000002";
 		const emailId = "00000000-0000-4000-8000-000000000003";
 		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
 			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
@@ -282,9 +297,6 @@ describe("ticket orders view", () => {
 					id: orderId, created_at: "2026-12-05T06:00:00Z", user_email: "buyer@example.invalid",
 					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "unknown",
 				}], nextCursor: null,
-			}) };
-			if (url.includes("/email-candidates")) return { ok: true, json: async () => ({
-				attemptId, candidates: [emailId], nextCursor: null,
 			}) };
 			if (url.includes("/email-reconciliation") && options?.method === "POST") {
 				return { ok: true, json: async () => ({ result: "updated" }) };
@@ -295,24 +307,18 @@ describe("ticket orders view", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		render(<TicketOrders />);
 		fireEvent.click(await screen.findByText("buyer@example.invalid"));
-		fireEvent.click(await screen.findByRole("button", { name: "Find email candidates" }));
-		expect(await screen.findByText(`Candidate email ID: ${emailId}`)).toBeTruthy();
-		expect(screen.getByText(/not proof of acceptance/)).toBeTruthy();
-		expect(fetchMock).toHaveBeenCalledWith(
-			`/api/admin/ticketing/orders/${orderId}/email-candidates`, expect.objectContaining({ cache: "no-store" }),
-		);
-		fireEvent.click(screen.getByRole("button", { name: "Verify acceptance" }));
+		fireEvent.change(await screen.findByLabelText("Resend email ID"), { target: { value: emailId } });
+		fireEvent.click(screen.getByRole("button", { name: "Verify Resend email ID" }));
 		expect(await screen.findByRole("status")).toHaveTextContent("Email acceptance verified");
 		expect(screen.getByText(/delivery is not confirmed/)).toBeTruthy();
 		expect(fetchMock).toHaveBeenCalledWith(
 			`/api/admin/ticketing/orders/${orderId}/email-reconciliation`,
-			expect.objectContaining({ method: "POST", body: JSON.stringify({ attemptId, emailId }) }),
+			expect.objectContaining({ method: "POST", body: JSON.stringify({ emailId }) }),
 		);
 	});
 
-	it("searches candidates and verifies a refund without creating one", async () => {
+	it("verifies a refund found in Stripe without creating one", async () => {
 		const orderId = "00000000-0000-4000-8000-000000000001";
-		const refundId = "00000000-0000-4000-8000-000000000002";
 		const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
 			if (url.includes("/capacity-refund-reconciliation") && options?.method === "POST") {
 				return { ok: true, json: async () => ({ result: "updated" }) };
@@ -323,35 +329,24 @@ describe("ticket orders view", () => {
 					ticket_email_status: "not_sent", capacity_refund: { status: "unknown", stripe_status: null } }],
 				nextCursor: null,
 			}) };
-			if (url.includes("/capacity-refund-candidates")) return { ok: true, json: async () => url.includes("?cursor=")
-				? { refundId, candidates: ["re_found"], nextCursor: null }
-				: { refundId, candidates: [], nextCursor: "re_previous" } };
 			return { ok: true, json: async () => ({ tickets: [], nextCursor: null }) };
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		render(<TicketOrders />);
 		fireEvent.click(await screen.findByText("buyer@example.invalid"));
-		expect(await screen.findByText(/no match does not prove a refund was never sent/)).toBeTruthy();
-		fireEvent.click(screen.getByRole("button", { name: "Find refund candidates" }));
-		expect(await screen.findByText("No candidates found in the pages searched.")).toBeTruthy();
-		fireEvent.click(screen.getByRole("button", { name: "Search more refunds" }));
-		expect(await screen.findByText("Candidate Stripe refund ID: re_found")).toBeTruthy();
-		expect(fetchMock).toHaveBeenCalledWith(
-			`/api/admin/ticketing/orders/${orderId}/capacity-refund-candidates?cursor=re_previous`,
-			expect.objectContaining({ cache: "no-store" }),
-		);
+		expect(await screen.findByText(/A missing refund does not prove it cannot arrive later/)).toBeTruthy();
+		fireEvent.change(screen.getByLabelText("Stripe refund ID"), { target: { value: "re_found" } });
 		expect(screen.queryByRole("button", { name: /send.*refund|retry.*refund/i })).toBeNull();
-		fireEvent.click(screen.getByRole("button", { name: "Verify refund outcome" }));
+		fireEvent.click(screen.getByRole("button", { name: "Verify Stripe refund ID" }));
 		expect(await screen.findByRole("status")).toHaveTextContent("Refund outcome verified and recorded");
 		expect(fetchMock).toHaveBeenCalledWith(
 			`/api/admin/ticketing/orders/${orderId}/capacity-refund-reconciliation`,
-			expect.objectContaining({ method: "POST", body: JSON.stringify({ refundId, stripeRefundId: "re_found" }) }),
+			expect.objectContaining({ method: "POST", body: JSON.stringify({ stripeRefundId: "re_found" }) }),
 		);
 	});
 
 	it("keeps an unverified attempt visible and warns when the response is lost", async () => {
 		const orderId = "00000000-0000-4000-8000-000000000001";
-		const attemptId = "00000000-0000-4000-8000-000000000002";
 		const emailId = "00000000-0000-4000-8000-000000000003";
 		const fetchMock = vi.fn(async (url: string) => {
 			if (url === "/api/admin/ticketing/orders") return { ok: true, json: async () => ({
@@ -360,18 +355,15 @@ describe("ticket orders view", () => {
 					quantity: 1, amount_total: 2500, currency: "usd", status: "fulfilled", ticket_email_status: "unknown",
 				}], nextCursor: null,
 			}) };
-			if (url.includes("/email-candidates")) return { ok: true, json: async () => ({
-				attemptId, candidates: [emailId], nextCursor: null,
-			}) };
 			if (url.includes("/email-reconciliation")) throw new Error("Network failed");
 			return { ok: true, json: async () => ({ tickets: [], nextCursor: null }) };
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		render(<TicketOrders />);
 		fireEvent.click(await screen.findByText("buyer@example.invalid"));
-		fireEvent.click(await screen.findByRole("button", { name: "Find email candidates" }));
-		fireEvent.click(await screen.findByRole("button", { name: "Verify acceptance" }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("Refresh and check before trying again");
+		fireEvent.change(await screen.findByLabelText("Resend email ID"), { target: { value: emailId } });
+		fireEvent.click(screen.getByRole("button", { name: "Verify Resend email ID" }));
+		expect(await screen.findByRole("status")).toHaveTextContent("Refresh and review before trying again");
 		expect(screen.getByText(/Email: unknown/)).toBeTruthy();
 	});
 });

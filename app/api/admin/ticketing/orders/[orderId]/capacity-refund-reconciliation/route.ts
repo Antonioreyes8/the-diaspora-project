@@ -21,12 +21,13 @@ export async function POST(request: Request, context: { params: Promise<{ orderI
 	} catch {
 		return ticketingResponse({ error: "Invalid reconciliation request" }, 400);
 	}
-	if (typeof body !== "object" || body === null || !("refundId" in body)
-		|| typeof body.refundId !== "string" || !uuidPattern.test(body.refundId)
+	if (typeof body !== "object" || body === null
+		|| ("refundId" in body && (typeof body.refundId !== "string" || !uuidPattern.test(body.refundId)))
 		|| !("stripeRefundId" in body) || typeof body.stripeRefundId !== "string" || !/^re_[A-Za-z0-9_]+$/.test(body.stripeRefundId)) {
 		return ticketingResponse({ error: "Invalid reconciliation request" }, 400);
 	}
 	return proxyCapacityRefundReconciliation(orderId, {
-		refundId: body.refundId, stripeRefundId: body.stripeRefundId, actorId: guard.user.id,
+		...("refundId" in body && typeof body.refundId === "string" ? { refundId: body.refundId } : {}),
+		stripeRefundId: body.stripeRefundId, actorId: guard.user.id,
 	});
 }

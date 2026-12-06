@@ -49,7 +49,7 @@ function ticketingService(path: string) {
 export async function proxyTicketingList(
 	request: Request,
 	path: string,
-	key: "orders" | "tickets" | "candidates" | "capacityCandidates",
+	key: "orders" | "tickets",
 	requiredFilter?: "capacity" | "email",
 ) {
 	const service = ticketingService(path);
@@ -58,8 +58,7 @@ export async function proxyTicketingList(
 
 	const cursor = new URL(request.url).searchParams.get("cursor");
 	if (cursor !== null) {
-		if (cursor.length > 256 || !/^[A-Za-z0-9_-]+$/.test(cursor)
-			|| (key === "capacityCandidates" && !/^re_[A-Za-z0-9_]+$/.test(cursor))) {
+		if (cursor.length > 256 || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
 			return ticketingResponse({ error: "Invalid cursor" }, 400);
 		}
 
@@ -85,34 +84,15 @@ export async function proxyTicketingList(
 
 	try {
 		const data: unknown = await upstream.json();
-		const arrayKey = key === "capacityCandidates" ? "candidates" : key;
 		if (!isObject(data)) throw new Error("Invalid service response");
-		const records = data[arrayKey];
+		const records = data[key];
 		if (
 			!Array.isArray(records) ||
 			(requiredFilter !== undefined && data.filter !== requiredFilter) ||
 			!("nextCursor" in data) ||
-			(data.nextCursor !== null && typeof data.nextCursor !== "string") ||
-			(key === "candidates" && (
-				!records.every((candidate: unknown) => typeof candidate === "string" && uuidPattern.test(candidate)) ||
-				(data.attemptId !== null && (typeof data.attemptId !== "string" || !uuidPattern.test(data.attemptId))) ||
-				(data.nextCursor !== null && (typeof data.nextCursor !== "string" || !uuidPattern.test(data.nextCursor))) ||
-				(data.attemptId === null && (records.length !== 0 || data.nextCursor !== null))
-			)) ||
-			(key === "capacityCandidates" && (
-				!records.every((candidate: unknown) => typeof candidate === "string" && /^re_[A-Za-z0-9_]+$/.test(candidate)) ||
-				(data.refundId !== null && (typeof data.refundId !== "string" || !uuidPattern.test(data.refundId))) ||
-				(data.nextCursor !== null && (typeof data.nextCursor !== "string" || data.nextCursor.length > 256 || !/^re_[A-Za-z0-9_]+$/.test(data.nextCursor))) ||
-				(data.refundId === null && (records.length !== 0 || data.nextCursor !== null))
-			))
+			(data.nextCursor !== null && typeof data.nextCursor !== "string")
 		) {
 			throw new Error("Invalid service response");
-		}
-		if (key === "candidates") {
-			return ticketingResponse({ candidates: data.candidates, attemptId: data.attemptId, nextCursor: data.nextCursor });
-		}
-		if (key === "capacityCandidates") {
-			return ticketingResponse({ candidates: data.candidates, refundId: data.refundId, nextCursor: data.nextCursor });
 		}
 		return ticketingResponse({ [key]: data[key], nextCursor: data.nextCursor });
 	} catch {
@@ -123,14 +103,14 @@ export async function proxyTicketingList(
 
 export async function proxyEmailReconciliation(
 	orderId: string,
-	payload: { attemptId: string; emailId: string; actorId: string },
+	payload: { attemptId?: string; emailId: string; actorId: string },
 ) {
 	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/email-reconciliation`, payload, "email");
 }
 
 export async function proxyCapacityRefundReconciliation(
 	orderId: string,
-	payload: { refundId: string; stripeRefundId: string; actorId: string },
+	payload: { refundId?: string; stripeRefundId: string; actorId: string },
 ) {
 	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/capacity-refund-reconciliation`, payload, "refund");
 }
@@ -140,13 +120,6 @@ export async function proxyEmailRetry(
 	payload: { attemptId: string; actorId: string },
 ) {
 	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/email-retry`, payload, "retry");
-}
-
-export async function proxySoldOutNotificationRetry(
-	orderId: string,
-	payload: { attemptId: string; actorId: string },
-) {
-	return proxyReconciliation(`/api/internal/admin/orders/${orderId}/sold-out-notification-retry`, payload, "retry");
 }
 
 export async function proxyTicketRefund(
