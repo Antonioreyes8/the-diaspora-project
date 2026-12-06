@@ -19,6 +19,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import styles from "./admin.module.css";
+import AdminNav from "./AdminNav";
 
 type AccountRole = "admin" | "artist";
 type AccountStatus = "active" | "suspended";
@@ -146,9 +147,11 @@ export default function AdminDashboard() {
 			<div className={styles.adminHeader}>
 				<h1 className={styles.adminTitle}>Admin</h1>
 				<div className={styles.adminLinks}>
-					<Link href="/dashboard/admin/tickets">Ticket orders</Link>
 					<Link href="/dashboard/profile">Back to profile</Link>
 				</div>
+				<AdminNav active="access" />
+				<h2>Access management</h2>
+				<p>Invite collaborators and manage their access.</p>
 			</div>
 
 			{error && <p className={styles.errorText}>{error}</p>}

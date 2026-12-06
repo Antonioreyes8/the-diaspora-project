@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSuperAdmin } from "@/lib/auth/authorization";
 import styles from "../admin.module.css";
 import TicketOrders from "./TicketOrders";
+import AdminNav from "../AdminNav";
 
 export default async function AdminTicketsPage() {
 	const supabase = await createSupabaseServerClient();
@@ -15,9 +16,10 @@ export default async function AdminTicketsPage() {
 	return (
 		<div className={styles.adminContainer}>
 			<div className={styles.adminHeader}>
-				<h1 className={styles.adminTitle}>Ticket orders</h1>
-				<Link href="/dashboard/admin">Back to admin</Link>
+				<h1 className={styles.adminTitle}>Admin</h1>
+				<Link href="/dashboard/profile">Back to profile</Link>
 			</div>
+			<AdminNav active="orders" />
 			<TicketOrders />
 		</div>
 	);

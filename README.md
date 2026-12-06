@@ -90,17 +90,17 @@ SUPABASE_SERVICE_ROLE_KEY=your_server_only_service_role_key
 Keep `SUPABASE_SERVICE_ROLE_KEY` private. Do not prefix it with `NEXT_PUBLIC_`.
 Do not commit `.env.local`.
 
-The read-only ticketing admin proxy uses server-only `TICKETING_SERVICE_URL`
+The ticketing admin proxy uses server-only `TICKETING_SERVICE_URL`
 (the ticketing service's HTTPS origin; HTTP is allowed only for localhost) and
 `TICKETING_ADMIN_API_TOKEN` (the same random token configured on the ticketing
-service). Never expose or commit the token. The admin ticket page displays new
-orders and their individual tickets, with current event names from the main
-database. For unresolved email attempts, admins can search for possible Resend
-email IDs and verify acceptance with Resend. Searching does not send email or
-change the attempt; verification records successful matches and the admin actor.
-Acceptance does not confirm delivery. The ticketing service needs a Resend API key
-with read access for this workflow. These settings do not migrate old orders or enable
-refunds or email retries.
+service). Never expose or commit the token. The admin ticket page groups orders
+by current event dates; orders spanning both periods appear in both views, and
+missing dates remain visible for review. Imported orders are view-only. Refund
+actions are available only when an order's payment mode matches the service.
+For unresolved email attempts, admins can enter a Resend email ID to verify
+acceptance. Verification records successful matches and the admin actor.
+Acceptance does not confirm delivery. The ticketing service needs a Resend API
+key with read access for this workflow.
 
 The existing Stripe endpoint `/api/tickets/webhook` continues to process legacy
 checkout payments and forwards new ticketing checkout and refund events to the

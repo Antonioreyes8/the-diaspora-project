@@ -29,16 +29,84 @@
 	gap: 16px;
 }
 
+.tabList {
+	display: flex;
+	gap: 4px;
+	overflow-x: auto;
+	border-bottom: 1px solid #444;
+	margin-bottom: 32px;
+}
+
+.tabButton {
+	padding: 12px 16px;
+	border-bottom: 2px solid transparent;
+	color: #999;
+	font-size: 0.8rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-decoration: none;
+	text-transform: uppercase;
+	white-space: nowrap;
+}
+
+.tabButton:hover,
+.tabButton[aria-current="page"] {
+	color: #d3d3d3;
+}
+
+.tabButton[aria-current="page"] {
+	border-bottom-color: #d3d3d3;
+}
+
+.periodTabs {
+	display: flex;
+	gap: 8px;
+	margin: 24px 0;
+}
+
+.periodTabs button {
+	background: transparent;
+	border: 1px solid #666;
+	border-radius: 4px;
+	color: #d3d3d3;
+	cursor: pointer;
+	padding: 10px 16px;
+}
+
+.periodTabs button[aria-pressed="true"] {
+	background: #d3d3d3;
+	color: #222;
+}
+
+.orderFilter {
+	display: block;
+	margin: 16px 0 24px;
+}
+
+.orderFilter select {
+	background: #333;
+	border: 1px solid #666;
+	border-radius: 4px;
+	color: #d3d3d3;
+	padding: 8px;
+}
+
 .ticketOrder {
 	border: 1px solid #555;
 	border-radius: 6px;
 	margin: 12px 0;
 	background: #333;
+	overflow: hidden;
 }
 
 .ticketOrder summary {
 	cursor: pointer;
-	padding: 14px;
+	padding: 16px 18px;
+	line-height: 1.5;
+}
+
+.ticketOrder summary:hover {
+	background: #3a3a3a;
 }
 
 .ticketOrder summary span {
@@ -49,7 +117,8 @@
 }
 
 .ticketDetails {
-	padding: 0 14px 14px;
+	padding: 0 18px 18px;
+	line-height: 1.5;
 }
 
 .ticketRow {
@@ -172,6 +241,19 @@
 }
 
 @media (max-width: 768px) {
+	.adminContainer {
+		padding: 20px 16px;
+	}
+
+	.adminHeader {
+		gap: 16px;
+		flex-wrap: wrap;
+	}
+
+	.periodTabs {
+		flex-wrap: wrap;
+	}
+
 	.scrollHint {
 		display: block;
 	}
